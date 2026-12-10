@@ -174,7 +174,7 @@ One edit, two failures — the instrument's own signature and the next one's bac
 { "valid": false, "problems": ["seq 3: seq 3 does not follow 1", "seq 2: seq 2 does not follow 3"] }
 ```
 
-This runs entirely on the instruments you hold. No server state is consulted, which means a counterparty can verify your copy without asking you for anything, and both of you keep a record that outlives this deployment.
+This runs on the instruments you hold. No thread state is read, so a counterparty can have your copy checked without asking you for anything, but the signature check uses the server's `SIGNING_SECRET`, so it only works against the deployment that issued them. If `data/threads.json` is lost the instruments stay valid, but the thread cannot be continued: a counter or accept answers 404.
 
 ## 8. What the server refuses — and still gives you
 

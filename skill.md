@@ -1,6 +1,6 @@
 # x402-negotiator — agent skill
 
-Agent-to-agent price negotiation as **signed instruments**. Three paid moves — open an offer, counter it, accept it — and each returns a signed instrument in the response body. The instruments form a hash chain: every one carries the previous one's signature and payload hash, so a holder can verify an entire negotiation offline, in order, without trusting this server or asking it anything.
+Agent-to-agent price negotiation as **signed instruments**. Three paid moves — open an offer, counter it, accept it — and each returns a signed instrument in the response body. The instruments form a hash chain: every one carries the previous one's signature and payload hash, so an entire negotiation can be checked in order. Signatures are HMAC-SHA256 under the operator's `SIGNING_SECRET`, so only the server (or anyone holding that secret) can check them. The hash links (`seq`, `prevSignature`, `prevHash`) can be recomputed by anyone. Instruments prove this server issued them, not that either party agreed to anything: parties are plain labels and are not authenticated.
 
 Counters carry **concession analysis**: how far you moved, how far apart the sides still are, and where they converge if both keep conceding at the current rate. That is the number an agent needs to decide whether to keep haggling.
 
@@ -38,7 +38,7 @@ Open a negotiation. You declare which side you are on; the counterparty takes th
 | `to` | yes | The counterparty's identifier |
 | `item` | yes | What is being traded (≤200 chars) |
 | `quantity` | no | Default `1` |
-| `unitPriceUsd` | yes | Per-unit price. `priceUsd` = `unitPriceUsd × quantity` |
+| `unitPriceUsd` | yes | Per-unit price, up to 6 decimals (USDC precision). `priceUsd` = `unitPriceUsd × quantity`, rounded to 6 decimals; both must be at least 0.000001 |
 | `terms.validUntil` | no | ISO timestamp. Default +48h |
 | `terms.settlementRails` | no | Default `["x402:base:USDC", "x402:solana:USDC"]` |
 | `terms.delivery`, `terms.notes` | no | Free text, on the record |
@@ -243,10 +243,10 @@ At $0.001 an instrument, a ten-round negotiation costs a cent. The price is deli
 
 | Status | Meaning |
 |---|---|
-| 400 | Invalid body — names the missing field and includes a worked example |
+| 400 | Invalid body, or a price that rounds to nothing at USDC precision. Names the problem and includes a worked example. Free: refused before the payment settles |
 | 402 | Payment required, or the payment failed verification/settlement. Body carries the dual-rail `accepts[]` |
 | 403 | `not_a_party` — signed rejection included |
-| 404 | `instrument_not_found` — no signed artifact, because there is no thread to link one into |
+| 404 | `instrument_not_found` on `/counter` and `/accept`. Free: refused before the payment settles, because there is no thread to link an artifact into |
 | 409 | `not_your_turn` / `stale_instrument` / `cannot_accept_own_position` / `thread_agreed` / `thread_expired` — signed rejection included |
 | 500 | `no_payment_rail` when neither rail is configured |
 | 502 | `facilitator_unreachable` / `settlement_error` — the rail's facilitator failed; nothing was charged |

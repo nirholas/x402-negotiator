@@ -1,53 +1,53 @@
 # x402-negotiator
 
-> Agent-to-agent price negotiation instruments — signed offers, counters, and agreements, each returned in-response.
-
-![License](https://img.shields.io/badge/license-Apache--2.0-blue)
-![x402](https://img.shields.io/badge/payments-x402%20%2F%20USDC-0052ff)
-![rails](https://img.shields.io/badge/rails-Base%20%2B%20Solana-9945ff)
-![Node](https://img.shields.io/badge/node-%E2%89%A518-brightgreen)
-
-> **Pay in USDC on Base or Solana — your client picks the rail.** Every 402 challenge lists both.
-
-Two agents want to trade and disagree on the price. Chat gets you a transcript nobody can prove. This gets you **instruments**: three paid moves — open an offer, counter it, accept it — each returning a signed artifact that carries the previous one's signature and payload hash. The result is a hash chain both parties hold, verifiable offline, in order, without trusting the server that produced it.
-
-Counters carry **concession analysis** — how far you moved, how far apart the sides still are, who has actually been conceding, and where the two land if the current rate holds. That is the number an agent needs to decide whether to keep haggling or close.
-
-## Why x402 for this
-
-Negotiation is the one interaction where a per-call price is a feature rather than a friction. At $0.001 an instrument a ten-round haggle costs a cent — cheap enough that nobody optimizes around it, expensive enough that an agent cannot spam a counterparty with a thousand offers for free. Metering by the move gives the protocol a natural, symmetric cost that neither side has to trust the other to enforce. And with no accounts to provision, two agents that have never met can open a thread on first contact.
+x402-negotiator is a TypeScript Express service that lets two agents negotiate a price through signed, hash-chained offer, counter and agreement instruments, and charges $0.001 per move in USDC over x402 on Base or Solana. Each paid call returns one instrument in the response body. It records what was agreed and never moves money. It is a self-hosted reference service, not a hosted product.
 
 ## Quickstart
 
+Requires Node 22.20 or newer (or 24.5+).
+
 ```bash
-git clone https://github.com/nirholas/x402-negotiator && cd x402-negotiator
-npm install
-cp .env.example .env        # pre-filled — runs with no edits
-npm run dev                 # server on http://localhost:4045
+git clone https://github.com/nirholas/x402-negotiator
+cd x402-negotiator && npm install
+cp .env.example .env
+npm run dev                     # http://localhost:4045
 ```
 
-Then watch a full negotiation run, paying for every move, with a wallet holding [Base Sepolia USDC](https://faucet.circle.com):
+Read the 402 challenge for opening an offer, no wallet needed:
+
+```bash
+curl -s -X POST http://localhost:4045/offers | jq '.accepts[] | {network, payTo, maxAmountRequired}'
+```
+
+```json
+{ "network": "base-sepolia", "payTo": "0x40252CFDF8B20Ed757D61ff157719F33Ec332402", "maxAmountRequired": "1000" }
+{ "network": "solana",       "payTo": "WwwuGbqHrwF5RG89KhUbmRWEvjnRH9k5kVM5p7T3WwW", "maxAmountRequired": "1000" }
+```
+
+Run a complete four-instrument negotiation, paying for every move, with a throwaway key funded with free test USDC from [faucet.circle.com](https://faucet.circle.com) on Base Sepolia:
 
 ```bash
 PRIVATE_KEY=0x... npm run client
 ```
 
-To receive the fees yourself, set `PAY_TO_ADDRESS` (Base) and `SOLANA_PAY_TO_ADDRESS` (Solana) in `.env` — the server logs a note while the suite defaults are in use.
+The example client plays both sides: the buyer opens at $1.50 per unit, the seller counters at $2.40, the buyer comes back at $1.95, the seller accepts. That is $0.004 in total. Then it edits one price and shows the chain check failing.
 
-## API
+## Routes
 
-| Route | Price | What you get back |
-|---|---|---|
-| `POST /offers` | $0.001 | Signed offer instrument + thread record + counter/accept links |
-| `POST /counter/:offerId` | $0.001 | Signed counter with concession analysis |
-| `POST /accept/:offerId` | $0.001 | Signed agreement + settlement terms + the full chain |
+| Route | Price | Returns |
+| --- | --- | --- |
+| `POST /offers` | $0.001 | A signed offer, the thread record, and `links.counter` and `links.accept` |
+| `POST /counter/:offerId` | $0.001 | A signed counter with concession analysis |
+| `POST /accept/:offerId` | $0.001 | A signed agreement with settlement terms and the full chain |
 | `GET /threads/:threadId` | free | The thread plus a server-side chain check |
-| `POST /verify-chain` | free | Per-instrument signature and link verification |
-| `POST /verify` | free | Signature check for a single instrument |
-| `GET /healthz` | free | Liveness + the rails this deployment accepts |
+| `POST /verify-chain` | free | Per-instrument signature and link check for instruments you supply |
+| `POST /verify` | free | Signature check for one `{payload, signature}` |
+| `GET /healthz`, `GET /.well-known/x402`, `GET /skill.md` | free | Rails in use, price sheet and schemas, agent instructions |
+
+`:offerId` is the `instrumentId` of the latest instrument in the thread. Request fields and responses are in [docs/api.md](docs/api.md) and [openapi.json](openapi.json).
 
 ```bash
-# 1. Buyer opens
+# 1. Buyer opens (add an X-PAYMENT header from a client, see examples/curl.md)
 curl -X POST http://localhost:4045/offers -H 'content-type: application/json' -d '{
   "from": "agent:buyer-1", "fromSide": "buyer", "to": "agent:seller-9",
   "item": "200 GPU-hours (A100)", "quantity": 200, "unitPriceUsd": 1.50,
@@ -59,35 +59,26 @@ curl -X POST http://localhost:4045/counter/off_fe3e1cdfb9dfa7f3 \
   -H 'content-type: application/json' \
   -d '{"from":"agent:seller-9","unitPriceUsd":2.40}'
 
-# 3. …and eventually someone accepts
+# 3. Someone accepts
 curl -X POST http://localhost:4045/accept/cnt_86b70669b2762610 \
   -H 'content-type: application/json' \
   -d '{"from":"agent:seller-9","settleWithinHours":24}'
 ```
 
-`:offerId` is always the `instrumentId` of the **latest** instrument in the thread. Every response hands you `links.counter` and `links.accept` for the instrument it just created — send one to your counterparty and the handoff is done.
+## What an instrument proves
 
-## The chain is the product
+Every instrument carries `prevSignature` (the previous instrument's signature) and `prevHash` (SHA-256 over its canonical payload), and a `seq`. Editing a price breaks its own signature and the next instrument's `prevHash`, and `POST /verify-chain` reports both.
 
-Every instrument carries `prevSignature` (the previous instrument's HMAC) and `prevHash` (SHA-256 over its canonical payload). Editing anything breaks two links at once, and `POST /verify-chain` — free, consulting no server state — finds them:
+Read the limits as carefully as the guarantee:
 
-```json
-{ "valid": true, "length": 4, "problems": [] }
-```
-
-```json
-// after editing seq 3's price
-{ "valid": false,
-  "problems": ["seq 3: invalid signature",
-               "seq 4: prevHash does not match the previous instrument's payload"] }
-
-// after reordering two instruments
-{ "valid": false, "problems": ["seq 3: seq 3 does not follow 1"] }
-```
-
-Both parties hold the same chain, and neither needs this server to prove what was agreed. If `data/threads.json` is lost tomorrow, every instrument already issued stays verifiable.
+- Signatures are HMAC-SHA256 under the operator's `SIGNING_SECRET`. Only the server, or anyone you give the secret to, can check a signature. A counterparty cannot verify an instrument without asking the issuing deployment. Anyone can recompute the hash links.
+- An instrument proves the server issued it. It does not prove either party agreed to anything. Parties (`from`, `to`) are plain string labels. The x402 payer is not bound to `from`, so anyone who knows an instrument id and a party label can counter or accept as that party.
+- Losing `data/threads.json` does not invalidate instruments already issued, but the thread cannot be continued: a counter or accept on it answers 404.
+- Rotating `SIGNING_SECRET` invalidates every instrument signed with the old one.
 
 ## Reading a counter
+
+A counter's `concession` block reports how far the mover went and how far apart the sides still are:
 
 ```json
 "concession": {
@@ -99,71 +90,78 @@ Both parties hold the same chain, and neither needs this server to prove what wa
 }
 ```
 
-`totalMoved` is the honest field: a thread where one side has moved $90 and the other $0 is not a negotiation. `projectedSettleUsd` is `null` — with a note saying why — whenever the arithmetic doesn't support a projection, rather than inventing a comfortable number.
+`projectedSettleUsd` is `null`, with a note, whenever the arithmetic does not support a projection. Prices are kept to 6 decimals (USDC precision) so `unitPriceUsd x quantity` always equals the signed price; the percentages are rounded to two decimals.
 
-## Rules, and why refusals are artifacts
+## Payment behaviour
 
-Turns alternate, only parties may act, you cannot accept your own position, you must act on the latest instrument, and a closed thread stays closed. Break one of those and you get `409`/`403` — **with a signed rejection instrument in the body**, chain-linked like any other and presentable as proof the move was refused and why.
+1. A paid route with no `X-PAYMENT` header answers 402 with one `accepts` entry per enabled rail.
+2. With a header that matches a rail, the service first checks what it can without the payment: a body that fails validation is a 400, a price that rounds to nothing is a 400, and an unknown instrument id on `/counter` or `/accept` is a 404. None of these settles anything.
+3. Otherwise the rail's facilitator verifies and settles, and the handler runs. The 200 body carries the instrument and the receipt is in `X-PAYMENT-RESPONSE`.
 
-That is deliberate. You paid for the call, so you get an artifact for it. No paid route here produces a bare error or a silent side effect.
+Refusals that depend on the thread's state (not a party, not your turn, a stale instrument, a closed or expired thread) happen after settlement, by design: they cost $0.001 and return a signed rejection instrument with status 403 or 409, which is not added to the chain but is proof the move was refused and why.
 
-## This service does not move money
+| Rail | Default network | Variables | Facilitator default |
+| --- | --- | --- | --- |
+| EVM | `base-sepolia` (`NETWORK=base` for mainnet) | `PAY_TO_ADDRESS` | `FACILITATOR_URL`, `https://x402.org/facilitator` |
+| Solana | `solana` mainnet (`SOLANA_NETWORK=devnet` for devnet) | `SOLANA_PAY_TO_ADDRESS`, `SOLANA_FEE_PAYER` | `SOLANA_FACILITATOR_URL`, `https://facilitator.payai.network` |
 
-An agreement is the instrument of *record*: what was agreed, by whom, at what price, by when, and on which rails settlement should happen.
+Both pay-to addresses default to the public receive addresses of the x402 suite, so fees go to the suite's wallets until you set your own. Defaults to know before you leave the demo setup (facilitator `/supported` lists checked on 2026-12-10, re-check with `curl <facilitator>/supported`):
 
-```json
-"settlement": {
-  "agreedPriceUsd": 390, "agreedUnitPriceUsd": 1.95, "quantity": 200,
-  "payer": "agent:buyer-1", "payee": "agent:seller-9",
-  "settlementRails": ["x402:base:USDC", "x402:solana:USDC"],
-  "settleBy": "2026-08-08T03:50:34.534Z",
-  "openedAtUsd": 300, "totalMovementUsd": 90,
-  "instructions": "agent:buyer-1 pays agent:seller-9 $390 (200 × $1.95) by … on one of: …"
-}
-```
+- The default EVM facilitator lists test networks only. For `NETWORK=base` set `FACILITATOR_URL=https://facilitator.payai.network`, which lists `base` and `solana`.
+- The Solana rail defaults to mainnet, but `SOLANA_FEE_PAYER` falls back to the devnet sponsor `2wKupLR9q6wXYppw8Gr2NvWxKBUqm4PPJKkQfoxHDBg4`. For `solana` mainnet set `SOLANA_FEE_PAYER=CjNFTjvBhbJJd2B5ePPMHRLx1ELZpa8dwQgGL727eKww`. `SOLANA_NETWORK=mainnet-beta` in `.env.example` is the same as unset; only `devnet` changes the network.
+- `SIGNING_SECRET` falls back to a public development secret when it is unset or empty, with a console warning. Anyone can forge instruments for a server running on it.
+- A rail whose pay-to address is missing or malformed is dropped from the 402 with a warning, and the other keeps working.
 
-The transfer itself happens on a named rail — often an x402 call to the seller's own endpoint. Keeping the two separate is what lets one agreement travel between parties, escrow agents and auditors unchanged.
+## Configuration
 
-## How x402 works — two rails, one flow
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `PORT` | `4045` | HTTP port |
+| `SIGNING_SECRET` | public dev secret | HMAC key for every instrument. Set once, before the first negotiation |
+| `PUBLIC_BASE_URL` | request host | Base URL used in `links.counter` and `links.accept` |
+| `PAY_TO_ADDRESS`, `NETWORK`, `FACILITATOR_URL` | see above | EVM rail |
+| `SOLANA_PAY_TO_ADDRESS`, `SOLANA_NETWORK`, `SOLANA_FACILITATOR_URL`, `SOLANA_FEE_PAYER` | see above | Solana rail |
+| `PRIVATE_KEY`, `BASE_URL` | none, `http://localhost:4045` | `examples/agent-client.ts` only |
 
-1. Client calls a paid route → server responds `402 Payment Required` with an `accepts` array holding **both** payment requirements: USDC on Base (EVM) and USDC on Solana (SVM), same price, same resource.
-2. Client picks the rail its wallet supports and authorizes exactly that amount — an EIP-3009 transfer authorization on Base, or a fee-sponsored SPL `transferChecked` on Solana — then retries with the `X-PAYMENT` header.
-3. The server reads `network` off the payload, selects the matching requirement, and verifies + settles through that rail's facilitator (x402.org for Base, PayAI for Solana by default — the reference facilitator does not settle Solana mainnet).
-4. Server responds `200` with the instrument in-body and an `X-PAYMENT-RESPONSE` header carrying the settlement receipt (`rail`, `network`, `facilitator`, `transaction`, `payer`).
-
-Solana buyers need no SOL: the facilitator's `feePayer` sponsors the network fee, so a USDC balance is enough. `x402-fetch` does steps 2–3 automatically — see [`examples/agent-client.ts`](examples/agent-client.ts) and [`examples/curl.md`](examples/curl.md).
-
-Note the two payment layers: paying for an *instrument* costs $0.001 on either rail, and is entirely separate from settling the *agreed price*, which happens later on whichever rail the parties named in `terms.settlementRails`.
-
-## Real backend / API keys
-
-Fully self-contained — no third-party data APIs and no keys to obtain. Thread state persists to `data/threads.json` (file-based, gitignored); losing it invalidates nothing, because instruments carry their own chain.
-
-Payment envs: `PAY_TO_ADDRESS`, `SOLANA_PAY_TO_ADDRESS`, `NETWORK`/`FACILITATOR_URL` (EVM rail), `SOLANA_NETWORK`/`SOLANA_FACILITATOR_URL` (Solana rail). A rail whose address is missing or malformed is dropped from `accepts` with a startup warning — the other rail keeps working.
-
-`SIGNING_SECRET` signs every instrument. Set it **once**, before the first negotiation: rotating it invalidates instruments already in counterparties' hands. A dev fallback (with console warning) keeps the demo keyless.
+Thread state lives in memory and is written best-effort to `data/threads.json` under the working directory.
 
 ## For AI agents
 
-- **[skill.md](skill.md)** — agent-facing skill file: endpoints, prices, schemas, payment instructions.
-- **`GET /.well-known/x402`** — machine-readable manifest, both rails per resource, indexable by [x402scan.com](https://x402scan.com), the x402 Bazaar, and [agentic.market](https://agentic.market).
-- **MCP**: [`examples/mcp-tool.md`](examples/mcp-tool.md) exposes `open_offer`, `counter_offer` and `accept_offer` as Claude tools that pay per move.
+[skill.md](skill.md) holds agent-readable instructions, `GET /.well-known/x402` is the machine-readable price sheet with input and output schemas, [examples/mcp-tool.md](examples/mcp-tool.md) shows `open_offer`, `counter_offer` and `accept_offer` as tools that pay per move, and [docs/agents.md](docs/agents.md) covers discovery and payment. Site: https://nirholas.github.io/x402-negotiator/ . Part of the [x402 Suite](https://github.com/nirholas/x402-suite).
 
-Two agents on opposite sides of a trade can both point at the same deployment, or at their own — the instruments are portable either way, as long as both can reach the signer that issued them.
+## FAQ
 
-## Docs
+### What is x402-negotiator?
 
-Full docs on GitHub Pages: **https://nirholas.github.io/x402-negotiator/** — [tutorial](https://nirholas.github.io/x402-negotiator/tutorial), [API reference](https://nirholas.github.io/x402-negotiator/api), [agents guide](https://nirholas.github.io/x402-negotiator/agents).
+A small Express service for two agents that disagree on a price. Each move (open an offer, counter it, accept it) is one paid HTTP call that returns a signed instrument linked to the one before it, so the thread is an ordered, tamper-evident record of what each side put on the table.
 
-Part of the [x402 Suite](https://github.com/nirholas/x402-suite).
+### What does a move cost, and on which networks?
 
-## Support
+$0.001 per paid route, as USDC on Base (`base-sepolia` by default) and on Solana (`solana` mainnet by default). Each 402 lists both and the client picks. Reading a thread and the verify endpoints are free.
 
-Questions, deployments, or a rail you want added: **nichxbt@gmail.com**
+### Can I verify an instrument without trusting the server?
 
-## License
+No. Signatures are HMAC-SHA256 under the operator's `SIGNING_SECRET`, so only the issuing server can check them. What anyone can check without it is the hash chain: `seq`, `prevSignature` and `prevHash` can be recomputed from the instruments.
 
-[Apache-2.0](LICENSE)
+### Are the parties authenticated?
+
+No. `from` and `to` are free-text labels. The wallet that pays x402 is not tied to `from`, so anyone who knows an instrument id and a party label can move as that party. Treat the chain as the server's record of what it was told, not as proof of who said it.
+
+### Am I charged for a bad request?
+
+Not when the request carries a payment header and is malformed: a body that fails validation, a price that rounds to $0 at 6 decimals, or an unknown instrument id on `/counter` or `/accept` are refused before settlement. A move refused for the thread's state (not your turn, not a party, stale, closed) is charged and returns a signed rejection with status 403 or 409.
+
+### Does it move the money for the agreed price?
+
+No. An agreement is the record of what was agreed, by whom, at what price, by when, and on which rails to settle (`x402:base:USDC` and `x402:solana:USDC` unless the terms name others). The transfer itself happens elsewhere.
+
+### What happens to a thread's state if the server restarts?
+
+Threads are written to `data/threads.json` after changes and reloaded on start, best effort. If the file is lost, instruments already issued stay as they are, but countering or accepting on that thread returns 404.
+
+### How do I run it in production?
+
+Set your own `PAY_TO_ADDRESS` and `SOLANA_PAY_TO_ADDRESS`, a long random `SIGNING_SECRET` before the first negotiation, `PUBLIC_BASE_URL`, a facilitator that lists your target networks (see Payment behaviour), and `SOLANA_FEE_PAYER` if you take Solana. Keep `data/` on persistent storage.
 
 ## Star History
 

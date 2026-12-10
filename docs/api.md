@@ -83,7 +83,7 @@ Open a negotiation.
 | `to` | string | yes | Counterparty identifier |
 | `item` | string | yes | What is being traded, ≤200 chars |
 | `quantity` | number | no | Default `1`, max 1,000,000 |
-| `unitPriceUsd` | number | yes | Per-unit price, >0 and <1,000,000 |
+| `unitPriceUsd` | number | yes | Per-unit price, >0 and <1,000,000, kept to 6 decimals (USDC precision). `unitPriceUsd × quantity` must also be at least 0.000001 |
 | `terms.validUntil` | string | no | ISO timestamp. Default +48h |
 | `terms.settlementRails` | string[] | no | Default `["x402:base:USDC", "x402:solana:USDC"]` |
 | `terms.delivery`, `terms.notes` | string | no | Free text, on the record |
@@ -137,7 +137,7 @@ Open a negotiation.
 
 Send `links.counter` to the counterparty. That is the entire handoff protocol.
 
-**Errors**: `400` invalid body (names the missing field, includes a worked example), `402` unpaid.
+**Errors**: `400` invalid body (names the problem, includes a worked example; free, refused before the payment settles), `402` unpaid.
 
 ---
 
@@ -215,12 +215,12 @@ Send `links.counter` to the counterparty. That is the entire handoff protocol.
 
 `projectedSettleUsd` is deliberately conservative. It is `null` — with a note explaining why — when the counterparty has not opened a position yet, and when neither side has conceded, rather than producing a comfortable number from nothing.
 
-**Errors** (each returns a **signed rejection instrument** in `rejection`, because payment settled):
+**Errors.** A body that fails validation (400) and an unknown instrument (404) are refused before the payment settles, so they cost nothing. The rest are refused because of the thread's state, after the payment settled, and each returns a **signed rejection instrument** in `rejection`:
 
 | Status | Error | Cause |
 |---|---|---|
 | 403 | `not_a_party` | `from` is neither the buyer nor the seller on this thread |
-| 404 | `instrument_not_found` | No such instrument. No artifact — there is no chain to link one into |
+| 404 | `instrument_not_found` | No such instrument. Not in this table's paid cases: it is refused before the payment settles, because there is no chain to link a rejection into |
 | 409 | `not_your_turn` | The latest instrument is already yours |
 | 409 | `stale_instrument` | You countered an older seq; the reason names the current one |
 | 409 | `thread_agreed` / `thread_expired` | The thread is closed |
@@ -310,7 +310,7 @@ The full thread plus a `chainCheck` computed server-side.
 
 ## POST /verify-chain — free
 
-Send an array of instruments, or `{"chain": [...]}`. No server state is consulted, so this works on instruments you hold from any deployment whose `SIGNING_SECRET` this server shares.
+Send an array of instruments, or `{"chain": [...]}`. No thread state is read, so it works on instruments you hold from any deployment whose `SIGNING_SECRET` this server shares. Signatures cannot be checked without that secret.
 
 Checks, per instrument: the signature; that `seq` ascends by exactly one; that `prevSignature` matches the previous instrument's signature; that `prevHash` matches SHA-256 of the previous payload's canonical JSON; and that `threadId` is constant.
 
@@ -370,10 +370,10 @@ Rotating `SIGNING_SECRET` invalidates every instrument already issued. Set it on
 
 | Status | Meaning |
 |---|---|
-| 400 | Invalid body — names the missing field and includes a worked example |
+| 400 | Invalid body, or a price that rounds to nothing at USDC precision. Names the problem and includes a worked example. Free: refused before the payment settles |
 | 402 | Payment required, or the payment failed verification/settlement. Body carries the dual-rail `accepts[]` and an `error` reason |
 | 403 | `not_a_party` — signed rejection included |
-| 404 | `instrument_not_found` / `thread_not_found` |
+| 404 | `instrument_not_found` on `/counter` and `/accept` (free: refused before the payment settles), `thread_not_found` on `GET /threads/:id` |
 | 409 | `not_your_turn` / `stale_instrument` / `cannot_accept_own_position` / `thread_agreed` / `thread_expired` — signed rejection included |
 | 500 | `no_payment_rail` when neither rail is configured |
 | 502 | `facilitator_unreachable` / `settlement_error` — the rail's facilitator failed; nothing was charged |

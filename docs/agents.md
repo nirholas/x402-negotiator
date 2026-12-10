@@ -1,6 +1,6 @@
 # For AI agents
 
-x402-negotiator is built for two agents that have never met and have no shared account. Each move is one paid HTTP call, and each returns a signed artifact both sides can verify without trusting either the other party or this server.
+x402-negotiator is built for two agents that have never met and have no shared account. Each move is one paid HTTP call, and each returns a signed artifact that links to the one before it. Signatures are HMAC-SHA256 under the operator's `SIGNING_SECRET`, so only the server (or anyone holding that secret) can check them. The hash links (`seq`, `prevSignature`, `prevHash`) can be recomputed by anyone. Instruments prove this server issued them, not that either party agreed: parties are plain labels and are not authenticated.
 
 **Pay in USDC on Base or Solana — your client picks the rail.** Every 402 challenge carries both requirements at the same price; send `X-PAYMENT` for whichever wallet you hold.
 
@@ -123,13 +123,13 @@ Keep your reserve price on your side. Nothing in the protocol asks for it, and n
 | `cannot_accept_own_position` | You tried to accept your own price. Counter, or wait |
 | `not_a_party` | Your `from` string doesn't match either party. Check it against `thread.parties` |
 | `thread_agreed` / `thread_expired` | Closed. Open a new thread if you still want the trade |
-| `instrument_not_found` | The only case with **no** artifact — there is no chain to link one into |
+| `instrument_not_found` | Returned as a free 404 with **no** artifact: it is refused before the payment settles, because there is no chain to link one into |
 
 Retrying a `not_your_turn` costs another $0.001 and returns another rejection. Read the `reason` string; it names the exact seq that blocked you.
 
 ## Verifying what you hold
 
-`POST /verify-chain` (free) checks every signature and every link — ascending sequence, matching `prevSignature`, matching `prevHash`, constant `threadId` — against instruments you supply. No server state is consulted.
+`POST /verify-chain` (free) checks every signature and every link — ascending sequence, matching `prevSignature`, matching `prevHash`, constant `threadId` — against instruments you supply. It reads no thread state, but it does check signatures with the server's `SIGNING_SECRET`, so run it against the deployment that issued the instruments.
 
 Verify **before** acting on an agreement someone forwarded you, and store the chain afterwards. A single edit anywhere breaks two links, so a chain that verifies is a chain nobody has touched:
 

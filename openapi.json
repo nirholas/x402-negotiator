@@ -326,7 +326,7 @@
             }
           },
           "400": {
-            "description": "Invalid body — names the missing field and includes a worked example.",
+            "description": "Invalid body, or a price that rounds to nothing at USDC precision. Names the problem and includes a worked example. Free: refused before the payment settles.",
             "content": {
               "application/json": {
                 "schema": {
@@ -719,7 +719,7 @@
             }
           },
           "400": {
-            "description": "Invalid body — names the missing field and includes a worked example.",
+            "description": "Invalid body, or a price that rounds to nothing at USDC precision. Names the problem and includes a worked example. Free: refused before the payment settles.",
             "content": {
               "application/json": {
                 "schema": {
@@ -772,7 +772,7 @@
             }
           },
           "404": {
-            "description": "instrument_not_found.",
+            "description": "instrument_not_found. Free: refused before the payment settles.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1401,7 +1401,7 @@
             }
           },
           "400": {
-            "description": "Invalid body — names the missing field and includes a worked example.",
+            "description": "Invalid body, or a price that rounds to nothing at USDC precision. Names the problem and includes a worked example. Free: refused before the payment settles.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1454,7 +1454,7 @@
             }
           },
           "404": {
-            "description": "instrument_not_found."
+            "description": "instrument_not_found. Free: refused before the payment settles."
           },
           "409": {
             "description": "cannot_accept_own_position / stale_instrument / thread_agreed / thread_expired — signed rejection returned.",
@@ -1556,7 +1556,7 @@
     "/verify-chain": {
       "post": {
         "summary": "Verify a chain of instruments you already hold (free)",
-        "description": "Checks every signature and every link — ascending sequence, matching prevSignature and prevHash, constant threadId. No server state is consulted.",
+        "description": "Checks every signature and every link — ascending sequence, matching prevSignature and prevHash, constant threadId. No thread state is read, but signatures are checked with the server's SIGNING_SECRET.",
         "requestBody": {
           "required": true,
           "content": {

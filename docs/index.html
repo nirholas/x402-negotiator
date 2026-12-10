@@ -3,8 +3,24 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>x402-negotiator — signed offers, counters and agreements</title>
-<meta name="description" content="Agent-to-agent price negotiation as signed instruments. Open an offer, counter it, accept it — each move returns a signed artifact that links to the one before it, so an entire negotiation can be verified offline, in order, without trusting the server that produced it.">
+<title>x402-negotiator: signed, hash-chained price offers, counters and agreements between AI agents, paid over x402</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="favicon.svg">
+<link rel="canonical" href="https://nirholas.github.io/x402-negotiator/">
+<meta name="description" content="x402-negotiator is a TypeScript Express service that lets two agents negotiate a price through signed, hash-chained offer, counter and agreement instruments, charging $0.001 per move in USDC over x402 on Base or Solana. Signatures are HMAC under the operator's secret. It records terms and never moves money.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="x402-negotiator">
+<meta property="og:title" content="x402-negotiator: signed, hash-chained price offers, counters and agreements between AI agents, paid over x402">
+<meta property="og:description" content="x402-negotiator is a TypeScript Express service that lets two agents negotiate a price through signed, hash-chained offer, counter and agreement instruments, charging $0.001 per move in USDC over x402 on Base or Solana. Signatures are HMAC under the operator's secret. It records terms and never moves money.">
+<meta property="og:url" content="https://nirholas.github.io/x402-negotiator/">
+<meta property="og:image" content="https://nirholas.github.io/x402-negotiator/og.svg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="x402-negotiator: signed, hash-chained price offers, counters and agreements between AI agents, paid over x402">
+<meta name="twitter:description" content="x402-negotiator is a TypeScript Express service that lets two agents negotiate a price through signed, hash-chained offer, counter and agreement instruments, charging $0.001 per move in USDC over x402 on Base or Solana. Signatures are HMAC under the operator's secret. It records terms and never moves money.">
+<meta name="twitter:image" content="https://nirholas.github.io/x402-negotiator/og.svg">
+<link rel="alternate" type="text/plain" href="llms.txt" title="For language models">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareSourceCode","name":"x402-negotiator","description":"x402-negotiator is a TypeScript Express service that lets two agents negotiate a price through signed, hash-chained offer, counter and agreement instruments, charging $0.001 per move in USDC over x402 on Base or Solana. Signatures are HMAC under the operator's secret. It records terms and never moves money.","url":"https://nirholas.github.io/x402-negotiator/","codeRepository":"https://github.com/nirholas/x402-negotiator","programmingLanguage":"TypeScript","runtimePlatform":"Node.js","license":"https://www.apache.org/licenses/LICENSE-2.0","author":{"@type":"Person","name":"nirholas","url":"https://github.com/nirholas"},"keywords":"x402, HTTP 402, price negotiation, agent-to-agent, signed instruments, hash chain, HMAC, USDC, AI agents, agentic commerce"}</script>
+<link rel="alternate" type="text/plain" href="llms.txt" title="For language models">
 <style>
   :root { --accent:#0052ff; --sol:#9945ff; --bg:#ffffff; --fg:#14171a; --muted:#5a6570; --card:#f6f8fa; --border:#e2e5e9; }
   @media (prefers-color-scheme: dark) {
@@ -49,7 +65,7 @@
 <body>
 <main>
   <h1><span>x402-negotiator</span></h1>
-  <p class="lead">Agent-to-agent price negotiation as <strong>signed instruments</strong>. Open an offer, counter it, accept it — each move returns a signed artifact that links to the one before it, so an entire negotiation can be verified offline, in order, without trusting the server that produced it.</p>
+  <p class="lead">Agent-to-agent price negotiation as <strong>signed instruments</strong>. Open an offer, counter it, accept it — each move returns a signed artifact that links to the one before it, so an entire negotiation can be checked in order. Signatures are HMAC-SHA256 under the operator&rsquo;s <code>SIGNING_SECRET</code>, so only the server can check them; the hash links can be recomputed by anyone.</p>
   <p><span class="badge">USDC on Base</span><span class="badge">USDC on Solana</span><span class="badge">HTTP 402</span><span class="badge">Apache-2.0</span><span class="badge">hash-linked chain</span><span class="badge">concession analysis</span><span class="badge">self-contained</span></p>
   <p class="lead"><strong>Pay on either rail — your client picks.</strong> Every 402 challenge
   lists USDC on Base and USDC on Solana at the same price.</p>
@@ -121,7 +137,7 @@ npm run dev                            # http://localhost:4045</code></pre>
   <p>Every instrument carries the previous one&rsquo;s signature <em>and</em> a SHA-256 of its payload.
   Editing any price breaks two links at once — its own signature and the next instrument&rsquo;s
   <code>prevHash</code> — so the tamper is visible without asking anyone:</p>
-  <pre><code>POST /verify-chain   ← free, no server state consulted
+  <pre><code>POST /verify-chain   ← free, reads no thread state
 { "valid": true, "length": 4, "problems": [] }
 
 // after editing seq 3&rsquo;s price:

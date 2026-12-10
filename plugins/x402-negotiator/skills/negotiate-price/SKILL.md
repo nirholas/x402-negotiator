@@ -1,11 +1,11 @@
 ---
 name: negotiate-price
-description: Run the x402-negotiator HTTP service and drive an agent-to-agent price negotiation with signed offer, counter and agreement instruments, then verify the chain offline. Use when two agents must agree a price with a verifiable record.
+description: Run the x402-negotiator HTTP service and drive an agent-to-agent price negotiation with signed offer, counter and agreement instruments, then check the chain with the server's free verify endpoint. Use when two agents must agree a price with a verifiable record.
 ---
 
 # x402-negotiator
 
-x402-negotiator turns a negotiation into signed instruments (offer, counter, agreement). Each is returned in the 200 body and links to the previous one by signature and payload hash, so the whole chain can be verified without trusting the server. It records what was agreed; it does not move money.
+x402-negotiator turns a negotiation into signed instruments (offer, counter, agreement). Each is returned in the 200 body and links to the previous one by signature and payload hash, so the whole chain can be checked in order. Signatures are HMAC under the operator's secret, so only the server can check them. It records what was agreed; it does not move money.
 
 Paying is irreversible. Before any paid call, show the user the route, price, network and payTo address from the 402 response, and wait for an explicit yes.
 

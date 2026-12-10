@@ -173,7 +173,15 @@ export class ThreadStore {
 // Helpers
 // ---------------------------------------------------------------------------
 
+/** Percentages and other ratios: two decimals. */
 const round2 = (n: number) => Math.round(n * 100) / 100;
+/**
+ * Money: six decimals, the precision of USDC, the asset these prices settle in.
+ * Rounding a price to cents changed what the signed instrument said (a $0.004
+ * unit price became $0.00, and 200 x $1.855 was signed as $371 while the unit
+ * price read $1.86), so a price is kept at the precision it can be settled in.
+ */
+const roundUsd = (n: number) => Math.round(n * 1_000_000) / 1_000_000;
 const nowIso = () => new Date().toISOString();
 
 function lastOf(thread: Thread): Instrument {
@@ -206,9 +214,9 @@ function computeConcession(thread: Thread, side: Side, newPrice: number): Conces
   const myPrevious = lastPriceBySide(thread, side);
   const theirLatest = lastPriceBySide(thread, otherSide(side));
 
-  const movedUsd = myPrevious === null ? 0 : round2(Math.abs(newPrice - myPrevious));
+  const movedUsd = myPrevious === null ? 0 : roundUsd(Math.abs(newPrice - myPrevious));
   const movedPct = myPrevious ? round2((movedUsd / myPrevious) * 100) : 0;
-  const gapUsd = theirLatest === null ? 0 : round2(Math.abs(newPrice - theirLatest));
+  const gapUsd = theirLatest === null ? 0 : roundUsd(Math.abs(newPrice - theirLatest));
   const midpoint = theirLatest === null ? newPrice : (newPrice + theirLatest) / 2;
   const gapPct = midpoint ? round2((gapUsd / midpoint) * 100) : 0;
 
@@ -228,8 +236,8 @@ function computeConcession(thread: Thread, side: Side, newPrice: number): Conces
     totals[side] += movedUsd;
     rounds[side] += 1;
   }
-  totals.buyer = round2(totals.buyer);
-  totals.seller = round2(totals.seller);
+  totals.buyer = roundUsd(totals.buyer);
+  totals.seller = roundUsd(totals.seller);
 
   const myRate = rounds[side] > 0 ? totals[side] / rounds[side] : 0;
   const theirRate = rounds[otherSide(side)] > 0 ? totals[otherSide(side)] / rounds[otherSide(side)] : 0;
@@ -242,14 +250,14 @@ function computeConcession(thread: Thread, side: Side, newPrice: number): Conces
   if (theirLatest === null) {
     note = "Opening position — nothing to converge on yet.";
   } else if (gapUsd === 0) {
-    projectedSettleUsd = round2(newPrice);
+    projectedSettleUsd = roundUsd(newPrice);
     projectedRounds = 0;
     note = "Positions have met. Accept to close.";
   } else if (combinedRate <= 0) {
     note = "Neither side has conceded yet, so no convergence can be projected.";
   } else {
     projectedRounds = Math.ceil(gapUsd / combinedRate);
-    projectedSettleUsd = round2(midpoint);
+    projectedSettleUsd = roundUsd(midpoint);
     note =
       projectedRounds > 6
         ? `At the current rate of concession this needs roughly ${projectedRounds} more rounds — at $0.001 per instrument that is cheap, but consider whether the gap is real.`
@@ -290,6 +298,12 @@ function makeInstrument(
 // ---------------------------------------------------------------------------
 
 const MAX_PRICE = 1_000_000;
+const MIN_PRICE_ERROR = "price must be at least $0.000001 (USDC precision) after unitPriceUsd x quantity";
+
+/** Error text when a price would round to nothing at USDC precision, else null. */
+export function priceTooSmall(unitPriceUsd: number, quantity: number): string | null {
+  return roundUsd(unitPriceUsd) > 0 && roundUsd(unitPriceUsd * quantity) > 0 ? null : MIN_PRICE_ERROR;
+}
 
 export interface OfferInput {
   from: string;
@@ -346,6 +360,8 @@ export function validateOffer(body: unknown): { error?: string; input?: OfferInp
   if (!Number.isFinite(qty) || qty <= 0 || qty > 1_000_000) {
     return { error: "quantity must be a positive number under 1000000" };
   }
+  const tooSmall = priceTooSmall(unit, qty);
+  if (tooSmall) return { error: tooSmall };
   return { input: { ...b, quantity: qty, unitPriceUsd: unit } };
 }
 
@@ -357,6 +373,7 @@ export function validateCounter(body: unknown): { error?: string; input?: Counte
   if (!Number.isFinite(unit) || unit <= 0 || unit > MAX_PRICE) {
     return { error: `unitPriceUsd must be a positive number under ${MAX_PRICE}` };
   }
+  if (roundUsd(unit) <= 0) return { error: MIN_PRICE_ERROR };
   return { input: { ...b, unitPriceUsd: unit } };
 }
 
@@ -394,8 +411,8 @@ export function openOffer(store: ThreadStore, input: OfferInput): { thread: Thre
     to: input.to,
     item: thread.item,
     quantity,
-    unitPriceUsd: round2(input.unitPriceUsd),
-    priceUsd: round2(input.unitPriceUsd * quantity),
+    unitPriceUsd: roundUsd(input.unitPriceUsd),
+    priceUsd: roundUsd(input.unitPriceUsd * quantity),
     currency: "USD",
     terms,
     concession: null,
@@ -488,7 +505,7 @@ export function counterOffer(store: ThreadStore, instrumentId: string, input: Co
   }
 
   const terms = normalizeTerms(input.terms, 48);
-  const concession = computeConcession(thread, side, round2(input.unitPriceUsd * thread.quantity));
+  const concession = computeConcession(thread, side, roundUsd(input.unitPriceUsd * thread.quantity));
 
   const instrument = makeInstrument(thread, {
     type: "counter",
@@ -497,8 +514,8 @@ export function counterOffer(store: ThreadStore, instrumentId: string, input: Co
     to: side === "buyer" ? thread.parties.seller : thread.parties.buyer,
     item: thread.item,
     quantity: thread.quantity,
-    unitPriceUsd: round2(input.unitPriceUsd),
-    priceUsd: round2(input.unitPriceUsd * thread.quantity),
+    unitPriceUsd: roundUsd(input.unitPriceUsd),
+    priceUsd: roundUsd(input.unitPriceUsd * thread.quantity),
     currency: "USD",
     terms,
     concession,
@@ -579,7 +596,7 @@ export function acceptOffer(store: ThreadStore, instrumentId: string, input: Acc
     settlementRails: latest.payload.terms.settlementRails,
     settleBy: new Date(Date.now() + hours * 3_600_000).toISOString(),
     openedAtUsd: opening,
-    totalMovementUsd: round2(Math.abs(agreed - opening)),
+    totalMovementUsd: roundUsd(Math.abs(agreed - opening)),
     instructions:
       `${payer} pays ${payee} $${agreed} (${thread.quantity} × $${latest.payload.unitPriceUsd}) ` +
       `by ${new Date(Date.now() + hours * 3_600_000).toISOString()} on one of: ${latest.payload.terms.settlementRails.join(", ")}. ` +

@@ -1,7 +1,7 @@
 {
   "name": "x402-negotiator",
   "version": "0.1.0",
-  "description": "Agent-to-agent price negotiation instruments — signed offers, counters, and agreements, each returned in-response",
+  "description": "Price negotiation between AI agents as signed, hash-chained offer, counter and agreement instruments, paid per move in USDC over x402 on Base or Solana",
   "type": "module",
   "license": "Apache-2.0",
   "author": "nirholas <nichxbt@gmail.com>",
@@ -16,24 +16,29 @@
   },
   "keywords": [
     "x402",
-    "micropayments",
+    "http-402",
+    "negotiation",
+    "agent-to-agent",
+    "price-negotiation",
+    "signed-instruments",
+    "hash-chain",
+    "hmac",
     "usdc",
     "solana",
     "base",
     "ai-agents",
     "agentic-commerce",
-    "http-402",
-    "negotiation",
-    "offers",
-    "signed-instruments",
-    "agent-to-agent"
+    "micropayments",
+    "express",
+    "typescript"
   ],
   "main": "dist/server.js",
   "scripts": {
     "dev": "tsx src/server.ts",
     "build": "tsc",
     "start": "node dist/server.js",
-    "client": "tsx examples/agent-client.ts"
+    "client": "tsx examples/agent-client.ts",
+    "test": "tsx --test tests/*.test.ts"
   },
   "dependencies": {
     "dotenv": "^16.4.5",

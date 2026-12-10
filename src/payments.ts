@@ -40,6 +40,20 @@ const USDC_MINT_SOLANA_DEVNET = "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU";
  */
 const DEFAULT_SOLANA_FEE_PAYER = "2wKupLR9q6wXYppw8Gr2NvWxKBUqm4PPJKkQfoxHDBg4";
 
+/** A request the service can refuse without being paid: the status and JSON body to answer with. */
+export interface RoutePrecheckProblem {
+  status: number;
+  body: Record<string, unknown>;
+}
+
+/**
+ * Runs for a paid route after the `X-PAYMENT` header parsed and matched a rail,
+ * and before the facilitator verifies or settles. Return a problem to answer it
+ * for free; return null to go on and take the payment. An unpaid request never
+ * reaches it, so discovery still gets the 402.
+ */
+export type RoutePrecheck = (req: Request, res: Response) => RoutePrecheckProblem | null;
+
 export interface PaywallOptions {
   /** Human name of this service, used in the 402 `description`. */
   service: string;
@@ -52,6 +66,12 @@ export interface PaywallOptions {
    * Each is copied verbatim into `accepts[].outputSchema` on every rail.
    */
   schemas?: Record<string, RouteSchema>;
+  /**
+   * Optional per-route prechecks, keyed exactly like `routePrices`. The paywall
+   * settles before the handler runs, so anything rejectable offline (a bad body,
+   * an unknown id) belongs here, or the caller pays for an error.
+   */
+  prechecks?: Record<string, RoutePrecheck>;
 }
 
 export interface RailInfo {
@@ -301,6 +321,13 @@ export function paywall(routePrices: RoutePrices, opts: PaywallOptions): Request
         accepts,
         `unsupported rail: this endpoint does not accept ${payload.scheme} on ${payload.network}`,
       );
+    }
+
+    // ---- Refuse what can be refused for free, before any money moves ----
+    const problem = opts.prechecks?.[key]?.(req, res);
+    if (problem) {
+      res.status(problem.status).json(problem.body);
+      return;
     }
 
     const facilitator = useFacilitator({ url: facilitatorFor(requirement.network) });

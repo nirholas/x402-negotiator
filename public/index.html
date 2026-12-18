@@ -76,14 +76,16 @@
   </table></div>
 
   <h2>Paying for a call</h2>
-  <p class="lead">An unpaid request answers <code>402</code> with a dual-rail challenge — USDC on
-  Base and USDC on Solana. Each <code>accepts</code> entry carries an
-  <code>outputSchema</code> describing exactly how to build the request and what the 200 body
+  <p class="lead">An unpaid request answers <code>402</code> with an x402 v2 dual-rail challenge
+  (the <code>PAYMENT-REQUIRED</code> header) — USDC on Base and USDC on Solana. Its
+  <code>bazaar</code> extension describes exactly how to build the request and what the 200 body
   will contain, so an agent can call the route correctly on its first paid attempt.</p>
-<pre><code>import { wrapFetchWithPayment } from "x402-fetch";
+<pre><code>import { x402Client, wrapFetchWithPayment } from "@x402/fetch";
+import { ExactEvmScheme } from "@x402/evm/exact/client";
 
-const pay = wrapFetchWithPayment(fetch, wallet);
-const res = await pay("http://localhost:4045/offers");
+const client = new x402Client().register("eip155:*", new ExactEvmScheme(account));
+const pay = wrapFetchWithPayment(fetch, client);
+const res = await pay("http://localhost:4045/offers", { method: "POST", headers, body });
 const data = await res.json();</code></pre>
 
   <footer>

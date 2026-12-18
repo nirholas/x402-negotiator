@@ -2,7 +2,7 @@
 
 x402-negotiator is built for two agents that have never met and have no shared account. Each move is one paid HTTP call, and each returns a signed artifact that links to the one before it. Signatures are HMAC-SHA256 under the operator's `SIGNING_SECRET`, so only the server (or anyone holding that secret) can check them. The hash links (`seq`, `prevSignature`, `prevHash`) can be recomputed by anyone. Instruments prove this server issued them, not that either party agreed: parties are plain labels and are not authenticated.
 
-**Pay in USDC on Base or Solana — your client picks the rail.** Every 402 challenge carries both requirements at the same price; send `X-PAYMENT` for whichever wallet you hold.
+**Pay in USDC on Base or Solana — your client picks the rail.** Every 402 challenge carries both requirements at the same price; send `PAYMENT-SIGNATURE` for whichever wallet you hold.
 
 ## Discovery
 
@@ -15,14 +15,17 @@ Two machine-readable entry points, served by every deployment:
 
 ### Protocol version
 
-This service speaks **x402 v1**: the challenge body is `{ x402Version: 1, error, accepts[] }`, and
-every entry in `accepts` carries `outputSchema.input` / `outputSchema.output`, so you can build a
-valid request and know the response shape before you spend anything.
+This service speaks **x402 v2**: the 402 carries the `PaymentRequired` object
+(`{ x402Version: 2, error, resource, accepts[], extensions }`) in the base64
+`PAYMENT-REQUIRED` header and as the body. Networks are CAIP-2 ids
+(`eip155:84532` Base Sepolia, `solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1` Solana
+Devnet by default), and `extensions.bazaar` carries each route's input and output
+schema, so you can build a valid request and know the response shape before you
+spend anything.
 
-x402 **v2** — CAIP-2 network identifiers and `extensions.bazaar.schema` — is a planned upgrade for
-[agentcash](https://x402scan.com/discovery/spec) compatibility. It changes the shape of the
-challenge, so it will arrive as a deliberate version bump rather than silently; until then, pin an
-x402 v1 client such as `x402-fetch`.
+v1 clients (`x402-fetch`, `x402-axios` 1.x) send an `X-PAYMENT` header; this
+server answers that with a 402 asking for `PAYMENT-SIGNATURE`. Use a v2 client
+such as `@x402/fetch`.
 
 ## The handoff protocol
 
@@ -40,13 +43,19 @@ Send `links.counter` to your counterparty. They `POST` to it with their price an
 
 ## Paying
 
-Any x402-compatible client works. With `x402-fetch`:
+Any x402 v2 client works. With `@x402/fetch`:
 
 ```ts
-import { wrapFetchWithPayment } from "x402-fetch";
+import { x402Client, wrapFetchWithPayment } from "@x402/fetch";
+import { ExactEvmScheme } from "@x402/evm/exact/client";
 import { privateKeyToAccount } from "viem/accounts";
 
-const payFetch = wrapFetchWithPayment(fetch, privateKeyToAccount(process.env.PRIVATE_KEY));
+const client = new x402Client().register("eip155:*", new ExactEvmScheme(privateKeyToAccount(process.env.PRIVATE_KEY)));
+// Refuse to sign anything above $0.01 (v2 receipts carry no amount, so check before signing).
+client.onBeforePaymentCreation(async ({ selectedRequirements }) =>
+  BigInt(selectedRequirements.amount) > 10_000n ? { abort: true, reason: "price above cap" } : undefined,
+);
+const payFetch = wrapFetchWithPayment(fetch, client);
 
 const res = await payFetch("https://negotiate.example/offers", {
   method: "POST",
@@ -59,22 +68,27 @@ const res = await payFetch("https://negotiate.example/offers", {
 const { instrument, links } = await res.json();   // keep BOTH
 ```
 
-The wrapper handles the 402 → sign → retry loop and enforces a max payment cap (default 0.10 USDC) so a misconfigured server can't drain the wallet. It selects the EVM entry from `accepts[]`.
+The wrapper handles the 402 → sign → retry loop; the `onBeforePaymentCreation` hook
+is your spend cap, so a misconfigured server can't drain the wallet. It selects the
+EVM entry from `accepts[]`. Each move is settled before it is made: a malformed body
+or an unknown instrument id is refused before the payment is even verified, and a
+failed settlement means no move.
 
 ### Solana rail
 
-Read the entry whose `network` starts with `solana`, build a fee-sponsored SPL `transferChecked` for `maxAmountRequired` to the base58 `payTo`, sign it, and send the base64 x402 envelope as `X-PAYMENT`. `extra.feePayer` sponsors the SOL network fee, so a USDC balance is sufficient — no SOL required.
+Register `ExactSvmScheme` from `@x402/svm/exact/client` for `"solana:*"` on the same
+client. It builds a fee-sponsored SPL `transferChecked` for `amount` to the base58
+`payTo` and sends it as `PAYMENT-SIGNATURE`. `extra.feePayer` is the facilitator's
+fee payer, so a USDC balance is sufficient — no SOL required.
 
 ```ts
-import { prepareSolanaCheckout, encodeX402Payment } from "@three-ws/x402-payment-modal/server";
+import { ExactSvmScheme } from "@x402/svm/exact/client";
+import { createKeyPairSignerFromBytes } from "@solana/kit";
+import { base58 } from "@scure/base";
 
-const res = await fetch(url, { method: "POST", headers, body });   // → 402
-const accept = (await res.json()).accepts.find((a) => a.network.startsWith("solana"));
-const { tx_base64 } = await prepareSolanaCheckout({ accept, buyer: myPublicKey });
-const { x_payment } = encodeX402Payment({
-  accept, signedTxBase64: await wallet.signTransaction(tx_base64), resourceUrl: accept.resource,
-});
-const paid = await fetch(url, { method: "POST", headers: { ...headers, "X-PAYMENT": x_payment }, body });
+const signer = await createKeyPairSignerFromBytes(base58.decode(process.env.SOLANA_PRIVATE_KEY));
+const client = new x402Client().register("solana:*", new ExactSvmScheme(signer));
+const payFetch = wrapFetchWithPayment(fetch, client);
 ```
 
 ### Two payment layers
@@ -86,7 +100,7 @@ Do not conflate them:
 | **Instrument fee** | $0.001 | Every move | This service, either rail |
 | **Agreed price** | Whatever you negotiated | After the agreement | A rail named in `settlement.settlementRails` |
 
-`X-PAYMENT-RESPONSE` (base64 JSON, echoed in the body as `payment`) covers only the first. It carries `{success, rail, network, facilitator, transaction, payer, amount, asset}` — the two rails settle through different facilitators, and `facilitator` names the one that handled yours.
+`PAYMENT-RESPONSE` (base64 JSON) covers only the first. It carries the facilitator's settlement result, `{success, transaction, network, payer}`; the body's `payment` field repeats the payment as `{success, rail, network, facilitator, transaction, payer, amount, asset}`, where `facilitator` names the one facilitator that settles both rails.
 
 ## Deciding whether to keep haggling
 
@@ -147,7 +161,7 @@ $0.001 per move means a ten-round negotiation costs a cent — deliberately chea
 
 ## MCP integration
 
-To give Claude these moves as tools, see [`examples/mcp-tool.md`](https://github.com/nirholas/x402-negotiator/blob/main/examples/mcp-tool.md) — an MCP server exposing `open_offer`, `counter_offer`, `accept_offer` and `verify_chain`, each paying its own way via `x402-fetch`.
+To give Claude these moves as tools, see [`examples/mcp-tool.md`](https://github.com/nirholas/x402-negotiator/blob/main/examples/mcp-tool.md) — an MCP server exposing `open_offer`, `counter_offer`, `accept_offer` and `verify_chain`, each paying its own way via `@x402/fetch`.
 
 ## Composing with the suite
 

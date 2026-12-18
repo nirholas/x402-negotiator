@@ -1,4 +1,5 @@
 import express from "express";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { activeRails, paymentReceipt, paywall, type RoutePrecheck } from "./payments.js";
@@ -15,6 +16,7 @@ import {
   verifyChain,
 } from "./service.js";
 import { verify } from "./sign.js";
+import { liveManifest } from "./x402.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, "..", "public");
@@ -51,10 +53,23 @@ function instrumentIdOf(req: express.Request): string {
   }
 }
 
-// The paywall settles before a handler runs, so everything that can be refused
-// without the payment is refused here first. Moves refused for the thread's state
+// Everything that can be refused without the payment is refused here first,
+// before the payment is even verified. Moves refused for the thread's state
 // (not a party, not your turn, stale, closed) stay in the handlers on purpose:
 // they return a signed rejection, which is something the caller can use.
+//
+// All three paid routes settle BEFORE the handler runs (`settleFirst`): each
+// move appends a signed instrument to the thread's hash chain that the
+// counterparty can act on at once (counter it, accept it), so it must only be
+// issued once the mover's USDC has moved; the response also carries the
+// settlement transaction in `payment`. A state-refused move is a paid, signed
+// 403/409 rejection by design, which a settle-after-success order would never
+// charge. A failed settlement never reaches a handler.
+const SETTLE_FIRST: Record<string, boolean> = {
+  "POST /offers": true,
+  "POST /counter/:offerId": true,
+  "POST /accept/:offerId": true,
+};
 const PRECHECKS: Record<string, RoutePrecheck> = {
   "POST /offers": (req) => {
     const { error } = validateOffer(req.body);
@@ -76,7 +91,13 @@ const PRECHECKS: Record<string, RoutePrecheck> = {
 };
 
 app.use(
-  paywall(PRICES, { service: "x402-negotiator", descriptions: DESCRIPTIONS, schemas: ROUTE_SCHEMAS, prechecks: PRECHECKS }),
+  paywall(PRICES, {
+    service: "x402-negotiator",
+    descriptions: DESCRIPTIONS,
+    schemas: ROUTE_SCHEMAS,
+    prechecks: PRECHECKS,
+    settleFirst: SETTLE_FIRST,
+  }),
 );
 
 function links(req: express.Request, threadId: string, instrumentId: string) {
@@ -213,9 +234,13 @@ app.get("/healthz", (_req, res) => {
   });
 });
 
-app.get("/.well-known/x402", (_req, res) => {
-  res.type("application/json");
-  res.sendFile(path.join(PUBLIC_DIR, ".well-known", "x402"));
+// Discovery manifest with the live rails (networks, payTo, facilitator).
+const MANIFEST = JSON.parse(readFileSync(path.join(PUBLIC_DIR, ".well-known", "x402"), "utf8")) as Record<
+  string,
+  unknown
+>;
+app.get("/.well-known/x402", async (_req, res) => {
+  res.type("application/json").send(JSON.stringify(await liveManifest(MANIFEST), null, 2));
 });
 
 // Agent-facing skill file lives at the repo root; serve it alongside the manifest.

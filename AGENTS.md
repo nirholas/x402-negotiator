@@ -46,7 +46,8 @@ Run the test command above before you consider a change finished. If a command f
 
 ## Conventions
 
-- Anything that can be refused without the payment (bad body, unknown instrument id) belongs in `PRECHECKS` in `src/app.ts`, because the paywall settles before the handler runs (`tests/paid-validation.test.ts`).
+- Anything that can be refused without the payment (bad body, unknown instrument id) belongs in `PRECHECKS` in `src/app.ts`, because the paid routes settle before the handler runs (`SETTLE_FIRST` in `src/app.ts`, `tests/paid-validation.test.ts`). Prechecks run before the payment is even verified.
+- The x402 v2 protocol layer is `src/x402.ts` (shared across the x402 Suite; do not edit it here). `src/payments.ts` builds the paywall on it.
 - Refusals that depend on thread state (not a party, not your turn, stale, closed) stay in the handlers: they are paid and return a signed rejection.
 - Money is rounded with `roundUsd` (6 decimals, USDC precision) so unit price times quantity equals the signed price (`tests/pricing.test.ts`). `round2` is for percentages only.
 - Keep `openapi.json`, `public/openapi.json`, `skill.md` and `docs/api.md` consistent when a route or field changes.

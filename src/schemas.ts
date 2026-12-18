@@ -1,7 +1,7 @@
 // GENERATED from openapi.json — do not edit by hand.
 //
 // Per-route invocation contracts published inside the x402 402 challenge as
-// `accepts[].outputSchema`. `input` tells an agent how to build the request
+// the x402 v2 Bazaar discovery extension (`extensions.bazaar`). `input` tells an agent how to build the request
 // (method, query/path params, JSON body fields); `output` is the JSON Schema of
 // the 200 body it gets back once payment settles.
 //
@@ -333,7 +333,7 @@ export const ROUTE_SCHEMAS: Record<string, RouteSchema> = {
             "object",
             "null"
           ],
-          "description": "Settlement receipt for this call \u2014 same content as X-PAYMENT-RESPONSE."
+          "description": "Payment receipt for this call (rail, CAIP-2 network, facilitator, transaction, payer, amount, asset). The payment settles before the move is made, so transaction is set; PAYMENT-RESPONSE carries the facilitator's settlement result."
         }
       }
     }
@@ -621,7 +621,7 @@ export const ROUTE_SCHEMAS: Record<string, RouteSchema> = {
             "object",
             "null"
           ],
-          "description": "Settlement receipt for this call \u2014 same content as X-PAYMENT-RESPONSE."
+          "description": "Payment receipt for this call (rail, CAIP-2 network, facilitator, transaction, payer, amount, asset). The payment settles before the move is made, so transaction is set; PAYMENT-RESPONSE carries the facilitator's settlement result."
         }
       }
     }
@@ -1147,7 +1147,7 @@ export const ROUTE_SCHEMAS: Record<string, RouteSchema> = {
             "object",
             "null"
           ],
-          "description": "Settlement receipt for this call \u2014 same content as X-PAYMENT-RESPONSE."
+          "description": "Payment receipt for this call (rail, CAIP-2 network, facilitator, transaction, payer, amount, asset). The payment settles before the move is made, so transaction is set; PAYMENT-RESPONSE carries the facilitator's settlement result."
         }
       }
     }

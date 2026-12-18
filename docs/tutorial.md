@@ -40,17 +40,16 @@ npm run dev
 ```
 x402-negotiator listening on http://localhost:4045
   Payment rails (client picks one):
-    evm     base-sepolia   USDC → 0x40252CFDF8B20Ed757D61ff157719F33Ec332402
-            facilitator: https://x402.org/facilitator
-    solana  solana         USDC → WwwuGbqHrwF5RG89KhUbmRWEvjnRH9k5kVM5p7T3WwW
-            facilitator: https://facilitator.payai.network
+    evm     eip155:84532                             USDC → 0x40252CFDF8B20Ed757D61ff157719F33Ec332402
+    solana  solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1  USDC → WwwuGbqHrwF5RG89KhUbmRWEvjnRH9k5kVM5p7T3WwW
+  Facilitator (both rails): https://x402.org/facilitator
   Paid routes:
     POST /offers               $0.001
     POST /counter/:offerId     $0.001
     POST /accept/:offerId      $0.001
 ```
 
-Note the two facilitators. The reference x402.org facilitator does not settle Solana mainnet, so the Solana rail defaults to PayAI's public facilitator — no key needed for either.
+One facilitator settles both rails: the x402.org facilitator on the test networks (Base Sepolia and Solana Devnet, the defaults), PayAI's public facilitator on mainnet — no key needed for either. Networks are CAIP-2 ids (x402 v2).
 
 ## 4. Your first 402
 
@@ -61,20 +60,20 @@ curl -si -X POST http://localhost:4045/offers -H 'content-type: application/json
 }'
 ```
 
-You get `HTTP/1.1 402 Payment Required` and a body whose `accepts[]` array holds **two** x402 `PaymentRequirements` — one per rail, same price:
+You get `HTTP/1.1 402 Payment Required` with the x402 v2 `PaymentRequired` object in the `PAYMENT-REQUIRED` header (base64) and as the body. Its `accepts[]` array holds **two** `PaymentRequirements` — one per rail, same price:
 
 ```bash
 curl -s -X POST http://localhost:4045/offers -H 'content-type: application/json' \
   -d '{"from":"a","fromSide":"buyer","to":"b","item":"x","unitPriceUsd":1}' \
-  | jq '.accepts[] | {network, payTo, asset, maxAmountRequired}'
+  | jq '.accepts[] | {network, payTo, asset, amount}'
 ```
 
 ```json
-{ "network": "base-sepolia", "payTo": "0x4025…2402", "asset": "0x036C…CF7e", "maxAmountRequired": "1000" }
-{ "network": "solana",       "payTo": "Wwwu…T3WwW", "asset": "EPjF…TDt1v", "maxAmountRequired": "1000" }
+{ "network": "eip155:84532", "payTo": "0x4025…2402", "asset": "0x036C…CF7e", "amount": "1000" }
+{ "network": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",       "payTo": "Wwwu…T3WwW", "asset": "4zMM…ncDU", "amount": "1000" }
 ```
 
-`maxAmountRequired` is USDC base units (6 decimals), so `"1000"` = $0.001. Nothing was charged; this is the price quote.
+`amount` is USDC atomic units (6 decimals), so `"1000"` = $0.001. Nothing was charged; this is the price quote.
 
 ## 5. A paid negotiation
 
@@ -202,35 +201,33 @@ The same holds for acting on a stale instrument, accepting your own position, ac
 
 ## 9. Paying on the Solana rail
 
-The second `accepts[]` entry is the Solana rail. Its `extra.feePayer` is the facilitator account that sponsors the SOL network fee, so a payer needs **only USDC** — no SOL for gas.
+The second `accepts[]` entry is the Solana rail (`solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1`, Devnet, by default). Its `extra.feePayer` is the facilitator's fee payer, so a payer needs **only USDC** — no SOL for gas.
 
-Build a fee-sponsored SPL `transferChecked` for `maxAmountRequired` to the base58 `payTo`, sign it, and send the base64 x402 envelope as `X-PAYMENT`. The payment modal's server helpers do the building and encoding:
+The official SVM scheme builds the fee-sponsored SPL `transferChecked` for `amount` to the base58 `payTo`, signs it, and sends it as `PAYMENT-SIGNATURE`:
 
 ```ts
-import { prepareSolanaCheckout, encodeX402Payment } from "@three-ws/x402-payment-modal/server";
+import { x402Client, wrapFetchWithPayment } from "@x402/fetch";
+import { ExactSvmScheme } from "@x402/svm/exact/client";
+import { createKeyPairSignerFromBytes } from "@solana/kit";
+import { base58 } from "@scure/base";
 
-const res = await fetch(`${BASE}/offers`, { method: "POST", headers, body });   // → 402
-const accept = (await res.json()).accepts.find((a) => a.network.startsWith("solana"));
-
-const { tx_base64 } = await prepareSolanaCheckout({ accept, buyer: myPublicKey });
-const { x_payment } = encodeX402Payment({
-  accept, signedTxBase64: await wallet.signTransaction(tx_base64), resourceUrl: accept.resource,
-});
-const paid = await fetch(`${BASE}/offers`, { method: "POST", headers: { ...headers, "X-PAYMENT": x_payment }, body });
+const signer = await createKeyPairSignerFromBytes(base58.decode(process.env.SOLANA_PRIVATE_KEY));
+const client = new x402Client().register("solana:*", new ExactSvmScheme(signer));
+const paid = await wrapFetchWithPayment(fetch, client)(`${BASE}/offers`, { method: "POST", headers, body });
 ```
 
-To test on devnet instead of mainnet, set `SOLANA_NETWORK=devnet`.
+The Solana rail follows `NETWORK`: Devnet with Base Sepolia, mainnet with `NETWORK=base`.
 
 Remember the two layers: this pays for the **instrument** ($0.001). Settling the **agreed price** ($390 in the example) happens later, on whichever rail the parties named.
 
 ## 10. Going live
 
-1. **EVM rail**: set `NETWORK=base` and point `FACILITATOR_URL` at a mainnet-capable facilitator (the default x402.org facilitator settles testnets).
-2. **Solana rail**: already mainnet by default (`SOLANA_NETWORK=mainnet-beta`, PayAI facilitator). Nothing to change.
+1. **Networks**: set `NETWORK=base`. The Solana rail follows it to mainnet, and the facilitator defaults to PayAI (`https://facilitator.payai.network`), which settles Base and Solana mainnet; the x402.org facilitator settles testnets only.
+2. **Facilitator**: nothing to set unless you want another one (`FACILITATOR_URL`). Rails it cannot settle are dropped at startup.
 3. Set `SIGNING_SECRET` — **once**, before any real negotiation. Treat it like a signing key, because that is what it is.
 4. Set `PUBLIC_BASE_URL` so the `links.counter` you hand counterparties point at your real host.
 5. Use real receiving wallets for `PAY_TO_ADDRESS` / `SOLANA_PAY_TO_ADDRESS`.
 
 Want a single rail? Unset the other rail's `payTo`; it is dropped from `accepts` with a startup warning and the remaining rail keeps working.
 
-Prices stay in dollar strings (`$0.001`); the middleware converts to USDC base units per network, so both rails always quote the same price.
+Prices stay in dollar strings (`$0.001`); the middleware converts to USDC atomic units per network, so both rails always quote the same price.

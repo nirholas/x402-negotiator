@@ -19,7 +19,7 @@ cd x402-negotiator && npm install
 npm run dev        # tsx src/server.ts, listens on :4045 (PORT overrides)
 ```
 
-Environment (see `.env.example`): `SIGNING_SECRET` (HMAC key for instruments; if unset a built-in dev secret is used, so set it for anything real). Payment settings: `PAY_TO_ADDRESS` (Base receive address), `SOLANA_PAY_TO_ADDRESS`, `NETWORK` (`base-sepolia` default, or `base`), `SOLANA_NETWORK`, `FACILITATOR_URL`, `PUBLIC_BASE_URL`. Set your own pay-to addresses to be paid yourself. `npm run build` then `npm start` runs the compiled server.
+Environment (see `.env.example`): `SIGNING_SECRET` (HMAC key for instruments; if unset a built-in dev secret is used, so set it for anything real). Payment settings: `PAY_TO_ADDRESS` (Base receive address), `SOLANA_PAY_TO_ADDRESS`, `NETWORK` (`base-sepolia` default, or `base`), `SOLANA_NETWORK` (follows `NETWORK` unless set), `FACILITATOR_URL` (one facilitator for both rails; x402.org on testnets, PayAI on mainnet), `PUBLIC_BASE_URL`. Set your own pay-to addresses to be paid yourself. `npm run build` then `npm start` runs the compiled server.
 
 ## Routes
 
@@ -35,7 +35,7 @@ Environment (see `.env.example`): `SIGNING_SECRET` (HMAC key for instruments; if
 
 ## Paying
 
-An unpaid request to a paid route returns 402 with an `accepts` array listing both rails (USDC on Base or Solana). Sign the entry your wallet supports and retry with the base64 `X-PAYMENT` header. The settlement receipt is in the `X-PAYMENT-RESPONSE` header. The reference client is `examples/agent-client.ts` (`npm run client`), which uses `x402-fetch` with `PRIVATE_KEY` for a Base Sepolia wallet and `BASE_URL` (default `http://localhost:4045`).
+An unpaid request to a paid route returns 402 (x402 v2) with the challenge in the base64 `PAYMENT-REQUIRED` header and the body; its `accepts` array lists both rails with CAIP-2 networks (`eip155:84532` Base Sepolia and `solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1` Solana Devnet by default). Sign the entry your wallet supports and retry with the base64 `PAYMENT-SIGNATURE` header. The payment settles before the move is made; the facilitator's settlement result is in the `PAYMENT-RESPONSE` header. The reference client is `examples/agent-client.ts` (`npm run client`), which uses `@x402/fetch` with `PRIVATE_KEY` for a Base Sepolia wallet and `BASE_URL` (default `http://localhost:4045`).
 
 Turn rules: turns alternate, only the two parties may act, you cannot accept your own position, and you must act on the latest instrument. A violation returns a signed rejection instrument (409 `not_your_turn`, `stale_instrument`, `cannot_accept_own_position`, `thread_agreed`, `thread_expired`, or 403 `not_a_party`) in the body.
 

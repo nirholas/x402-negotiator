@@ -1,8 +1,8 @@
 # Expose x402-negotiator as an MCP tool for Claude
 
-[MCP](https://modelcontextprotocol.io) lets Claude call your services as tools. This implementation wraps `x402-fetch`, so every move pays its own way with USDC.
+[MCP](https://modelcontextprotocol.io) lets Claude call your services as tools. This implementation wraps `@x402/fetch` (x402 v2), so every move pays its own way with USDC.
 
-The service is **dual rail** — its 402 challenges accept USDC on Base *and* USDC on Solana. `x402-fetch` pays the Base rail; to pay from a Solana wallet instead, swap the fetch wrapper for an x402 Solana client (see [`docs/agents.md`](../docs/agents.md#solana-rail)). Everything below is otherwise identical.
+The service is **dual rail** — its 402 challenges accept USDC on Base *and* USDC on Solana. The client below registers the EVM scheme and pays the Base rail; to pay from a Solana wallet instead, register `ExactSvmScheme` from `@x402/svm/exact/client` on `"solana:*"` (see [`docs/agents.md`](../docs/agents.md#solana-rail)). Everything below is otherwise identical.
 
 ## The server
 
@@ -10,16 +10,27 @@ The service is **dual rail** — its 402 challenges accept USDC on Base *and* US
 // negotiator-mcp.ts
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { wrapFetchWithPayment } from "x402-fetch";
+import { x402Client, wrapFetchWithPayment } from "@x402/fetch";
+import { ExactEvmScheme } from "@x402/evm/exact/client";
 import { privateKeyToAccount } from "viem/accounts";
 import { z } from "zod";
 
 const BASE = process.env.NEGOTIATOR_URL ?? "http://localhost:4045";
 const ME = process.env.AGENT_ID ?? "agent:claude-1";
-const payFetch = wrapFetchWithPayment(
-  fetch,
-  privateKeyToAccount(process.env.PRIVATE_KEY as `0x${string}`),
+/** Most this tool signs for in one move, in USDC atomic units: $0.01. */
+const MAX_PER_MOVE = 10_000n;
+
+const client = new x402Client().register(
+  "eip155:*",
+  new ExactEvmScheme(privateKeyToAccount(process.env.PRIVATE_KEY as `0x${string}`)),
 );
+// The price is in the 402; refuse to sign anything above the cap (v2 receipts carry no amount).
+client.onBeforePaymentCreation(async ({ selectedRequirements }) => {
+  if (BigInt(selectedRequirements.amount) > MAX_PER_MOVE) {
+    return { abort: true, reason: `price ${selectedRequirements.amount} is above the per-move cap` };
+  }
+});
+const payFetch = wrapFetchWithPayment(fetch, client);
 
 // The chain we hold, per thread. Kept here rather than in the model's context —
 // instruments are long, and the agent only needs the latest state to decide.
@@ -144,7 +155,7 @@ await server.connect(new StdioServerTransport());
 ```
 
 ```bash
-npm install @modelcontextprotocol/sdk x402-fetch viem zod tsx
+npm install @modelcontextprotocol/sdk @x402/fetch @x402/evm viem zod tsx
 ```
 
 ## Wire it into Claude Desktop

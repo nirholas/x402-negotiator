@@ -103,9 +103,9 @@ npm run dev                            # http://localhost:4045</code></pre>
       <p>EIP-3009 <code>transferWithAuthorization</code>, signed in the wallet. Nothing on-chain
       until the facilitator settles.</p>
       <dl>
-        <dt>network</dt><dd><code>base-sepolia</code> (default) · <code>base</code></dd>
+        <dt>network</dt><dd><code>eip155:84532</code> Base Sepolia (default) · <code>eip155:8453</code> Base</dd>
         <dt>payTo</dt><dd><code>0x40252CFDF8B20Ed757D61ff157719F33Ec332402</code></dd>
-        <dt>facilitator</dt><dd><code>https://x402.org/facilitator</code></dd>
+        <dt>facilitator</dt><dd><code>https://x402.org/facilitator</code> on testnets, PayAI on mainnet (one for both rails)</dd>
       </dl>
     </div>
     <div class="rail">
@@ -113,9 +113,9 @@ npm run dev                            # http://localhost:4045</code></pre>
       <p>Fee-sponsored SPL <code>transferChecked</code>. The facilitator's <code>feePayer</code>
       covers the SOL fee — you need only USDC.</p>
       <dl>
-        <dt>network</dt><dd><code>solana</code> (default) · <code>solana-devnet</code></dd>
+        <dt>network</dt><dd><code>solana:EtWTRABZ…</code> Devnet (default) · <code>solana:5eykt4Us…</code> mainnet with <code>NETWORK=base</code></dd>
         <dt>payTo</dt><dd><code>WwwuGbqHrwF5RG89KhUbmRWEvjnRH9k5kVM5p7T3WwW</code></dd>
-        <dt>facilitator</dt><dd><code>https://facilitator.payai.network</code></dd>
+        <dt>facilitator</dt><dd>the same facilitator as the Base rail</dd>
       </dl>
     </div>
   </div>
@@ -128,9 +128,9 @@ npm run dev                            # http://localhost:4045</code></pre>
     <div class="arrow">→</div>
     <div class="step"><b>2 · 402</b>accepts[]: Base and Solana, same price</div>
     <div class="arrow">→</div>
-    <div class="step"><b>3 · Pay</b>pick a rail, sign, send X-PAYMENT</div>
+    <div class="step"><b>3 · Pay</b>pick a rail, sign, send PAYMENT-SIGNATURE</div>
     <div class="arrow">→</div>
-    <div class="step"><b>4 · 200</b>signed instrument in-body + X-PAYMENT-RESPONSE</div>
+    <div class="step"><b>4 · 200</b>signed instrument in-body + PAYMENT-RESPONSE</div>
   </div>
 
   <h2>The chain is the product</h2>

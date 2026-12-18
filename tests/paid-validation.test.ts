@@ -1,7 +1,8 @@
-// A paid x402 route settles the payment before its handler runs. Anything the
-// service can reject without the payment must therefore be rejected first, or the
-// caller pays for an error. These tests count how many times the (local, in-test)
-// facilitator was asked to settle.
+// The paid x402 routes here settle the payment before their handler runs.
+// Anything the service can reject without the payment must therefore be rejected
+// first, or the caller pays for an error. These tests count how many times the
+// (local, in-test) facilitator was asked to settle. Payments are x402 v2
+// payloads built from the route's own PAYMENT-REQUIRED challenge.
 
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
@@ -18,17 +19,26 @@ const calls = { verify: 0, settle: 0 };
 
 const PAYER = "0x1111111111111111111111111111111111111111";
 
-function paymentHeader(): string {
+/** An x402 v2 PaymentPayload for the Base entry of the route's own 402 challenge. */
+async function paymentHeader(route: string): Promise<string> {
+  const unpaid = await fetch(`${base}${route}`, { method: "POST" });
+  assert.equal(unpaid.status, 402);
+  const required = JSON.parse(Buffer.from(unpaid.headers.get("PAYMENT-REQUIRED") ?? "", "base64").toString()) as {
+    resource: unknown;
+    accepts: Array<{ network: string; amount: string; payTo: string }>;
+  };
+  const accepted = required.accepts.find((a) => a.network === "eip155:84532");
+  assert.ok(accepted, "the 402 offers the Base Sepolia rail");
   const payload = {
-    x402Version: 1,
-    scheme: "exact",
-    network: "base-sepolia",
+    x402Version: 2,
+    resource: required.resource,
+    accepted,
     payload: {
       signature: `0x${"00".repeat(65)}`,
       authorization: {
         from: PAYER,
-        to: "0x40252CFDF8B20Ed757D61ff157719F33Ec332402",
-        value: "1000",
+        to: accepted.payTo,
+        value: accepted.amount,
         validAfter: "0",
         validBefore: "99999999999",
         nonce: `0x${"00".repeat(32)}`,
@@ -41,7 +51,7 @@ function paymentHeader(): string {
 async function post(route: string, body: unknown, paid = true): Promise<{ status: number; json: any }> {
   const res = await fetch(`${base}${route}`, {
     method: "POST",
-    headers: { "content-type": "application/json", ...(paid ? { "X-PAYMENT": paymentHeader() } : {}) },
+    headers: { "content-type": "application/json", ...(paid ? { "PAYMENT-SIGNATURE": await paymentHeader(route) } : {}) },
     body: JSON.stringify(body),
   });
   return { status: res.status, json: await res.json() };
@@ -66,7 +76,24 @@ before(async () => {
         res.end(JSON.stringify({ isValid: true, payer: PAYER }));
       } else if (req.url === "/settle") {
         calls.settle += 1;
-        res.end(JSON.stringify({ success: true, transaction: "0xabc", network: "base-sepolia", payer: PAYER }));
+        res.end(JSON.stringify({ success: true, transaction: "0xabc", network: "eip155:84532", payer: PAYER }));
+      } else if (req.url === "/supported") {
+        // The rails this facilitator settles (x402 v2 kinds).
+        res.end(
+          JSON.stringify({
+            kinds: [
+              { x402Version: 2, scheme: "exact", network: "eip155:84532" },
+              {
+                x402Version: 2,
+                scheme: "exact",
+                network: "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
+                extra: { feePayer: "CKPKJWNdJEqa81x7CkZ14BVPiY6y16Sxs7owznqtWYp5" },
+              },
+            ],
+            extensions: [],
+            signers: {},
+          }),
+        );
       } else {
         res.statusCode = 404;
         res.end("{}");
@@ -76,7 +103,6 @@ before(async () => {
   await new Promise<void>((r) => facilitator.listen(0, "127.0.0.1", r));
   const fport = (facilitator.address() as AddressInfo).port;
   process.env.FACILITATOR_URL = `http://127.0.0.1:${fport}`;
-  process.env.SOLANA_FACILITATOR_URL = `http://127.0.0.1:${fport}`;
   process.env.NETWORK = "base-sepolia";
   process.env.SIGNING_SECRET = "test-secret";
   // The store persists to ./data: keep the test's threads out of the repo.

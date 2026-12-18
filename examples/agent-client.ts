@@ -1,9 +1,9 @@
 /**
- * Full x402 flow against x402-negotiator, EVM rail (primary).
+ * Full x402 v2 flow against x402-negotiator, EVM rail (primary).
  *
  * Every paid route is DUAL RAIL: the 402 challenge lists USDC on Base and USDC
  * on Solana at the same price, and you pay with whichever you hold. This example
- * uses `x402-fetch` + `viem`, which handles the Base rail. See the "Solana rail"
+ * uses the official `@x402/fetch` client + `viem`, which handles the Base rail. See the "Solana rail"
  * note at the bottom of this file for the SVM path.
  *
  * It plays BOTH agents against the same server so you can watch a whole
@@ -23,8 +23,10 @@
  * PRIVATE_KEY must hold Base Sepolia USDC (faucet: https://faucet.circle.com).
  */
 import { config } from "dotenv";
+import { decodePaymentResponseHeader } from "@x402/core/http";
+import { ExactEvmScheme } from "@x402/evm/exact/client";
+import { wrapFetchWithPayment, x402Client } from "@x402/fetch";
 import { privateKeyToAccount } from "viem/accounts";
-import { wrapFetchWithPayment, decodeXPaymentResponse } from "x402-fetch";
 
 config();
 
@@ -40,7 +42,8 @@ const BUYER = "agent:buyer-1";
 const SELLER = "agent:seller-9";
 
 const account = privateKeyToAccount(PRIVATE_KEY as `0x${string}`);
-const payFetch = wrapFetchWithPayment(fetch, account);
+const client = new x402Client().register("eip155:*", new ExactEvmScheme(account));
+const payFetch = wrapFetchWithPayment(fetch, client);
 
 async function post(path: string, body: unknown): Promise<{ status: number; body: any; res: Response }> {
   const res = await payFetch(`${BASE_URL}${path}`, {
@@ -52,10 +55,10 @@ async function post(path: string, body: unknown): Promise<{ status: number; body
 }
 
 function printReceiptHeader(res: Response, label: string): void {
-  const header = res.headers.get("x-payment-response");
+  const header = res.headers.get("PAYMENT-RESPONSE");
   if (header) {
-    const r = decodeXPaymentResponse(header) as any;
-    console.log(`  ${label} paid on the ${r.rail ?? "?"} rail (${r.network ?? "?"}) tx ${r.transaction ?? "—"}`);
+    const r = decodePaymentResponseHeader(header);
+    console.log(`  ${label} paid on ${r.network ?? "?"} tx ${r.transaction || "—"}`);
   }
 }
 
@@ -176,40 +179,29 @@ main().catch((err) => {
 /* ---------------------------------------------------------------------------
  * Solana rail — the same routes, paid with USDC on Solana.
  *
- * The 402 body's `accepts` array has a second entry with `network: "solana"`, a
- * base58 `payTo`, the USDC mint as `asset`, and `extra.feePayer` — the
- * facilitator account that sponsors the SOL network fee, so your wallet needs
- * only USDC. Note the two rails settle through DIFFERENT facilitators: the
- * reference x402.org facilitator does not settle Solana mainnet, so this server
- * routes the Solana rail to PayAI by default (SOLANA_FACILITATOR_URL).
+ * The 402 challenge (`PAYMENT-REQUIRED` header and body) has a second
+ * `accepts` entry on `solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1` (Devnet; mainnet
+ * with NETWORK=base), a base58 `payTo`, the USDC mint as `asset`, and
+ * `extra.feePayer`, the facilitator's fee payer, so your wallet needs only
+ * USDC. One facilitator settles both rails. Register the official SVM scheme
+ * on the same client to pay it:
  *
- * Build a fee-sponsored SPL `transferChecked` for `maxAmountRequired`, sign it,
- * and send it base64-encoded as `X-PAYMENT`:
+ *   import { ExactSvmScheme } from "@x402/svm/exact/client";
+ *   import { createKeyPairSignerFromBytes } from "@solana/kit";
+ *   import { base58 } from "@scure/base";
  *
- *   const challenge = await (await fetch(`${BASE_URL}/offers`, {
- *     method: "POST", headers, body,
- *   })).json();
- *   const solana = challenge.accepts.find((a: any) => a.network.startsWith("solana"));
- *
- *   //   import { prepareSolanaCheckout, encodeX402Payment }
- *   //     from "@three-ws/x402-payment-modal/server";
- *   //   const { tx_base64 } = await prepareSolanaCheckout({ accept: solana, buyer: myPubkey });
- *   //   const signed = await wallet.signTransaction(tx_base64);
- *   //   const { x_payment } = encodeX402Payment({
- *   //     accept: solana, signedTxBase64: signed, resourceUrl: solana.resource,
- *   //   });
- *   //   await fetch(`${BASE_URL}/offers`, {
- *   //     method: "POST", headers: { ...headers, "X-PAYMENT": x_payment }, body,
- *   //   });
+ *   const signer = await createKeyPairSignerFromBytes(base58.decode(process.env.SOLANA_PRIVATE_KEY!));
+ *   const client = new x402Client().register("solana:*", new ExactSvmScheme(signer));
+ *   const payFetch = wrapFetchWithPayment(fetch, client);
  *
  * And the raw dual-rail 402 body, for reference:
  *
  *   curl -s -X POST http://localhost:4045/offers -H 'content-type: application/json' \\
  *     -d '{"from":"a","fromSide":"buyer","to":"b","item":"x","unitPriceUsd":1}' \\
- *     | jq '.accepts[] | {network, payTo, maxAmountRequired}'
+ *     | jq '.accepts[] | {network, payTo, amount}'
  *
- *   { "network": "base-sepolia", "payTo": "0x4025…2402", "maxAmountRequired": "1000" }
- *   { "network": "solana",       "payTo": "Wwwu…T3WwW", "maxAmountRequired": "1000" }
+ *   { "network": "eip155:84532",                            "payTo": "0x4025…2402", "amount": "1000" }
+ *   { "network": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1", "payTo": "Wwwu…T3WwW", "amount": "1000" }
  *
  * Remember the two layers: this pays for the INSTRUMENT ($0.001). Settling the
  * AGREED PRICE happens later, on whichever rail the parties named in

@@ -1,5 +1,5 @@
 {
-  "x402Version": 1,
+  "x402Version": 2,
   "name": "x402-negotiator",
   "description": "Agent-to-agent price negotiation instruments — signed offers, counters, and agreements, each returned in-response",
   "homepage": "https://nirholas.github.io/x402-negotiator/",
@@ -11,7 +11,7 @@
     "rails": [
       {
         "scheme": "exact",
-        "network": "base-sepolia",
+        "network": "eip155:84532",
         "asset": "USDC",
         "assetAddress": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
         "payTo": "0x40252CFDF8B20Ed757D61ff157719F33Ec332402",
@@ -19,11 +19,11 @@
       },
       {
         "scheme": "exact",
-        "network": "solana",
+        "network": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
         "asset": "USDC",
-        "assetAddress": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+        "assetAddress": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
         "payTo": "WwwuGbqHrwF5RG89KhUbmRWEvjnRH9k5kVM5p7T3WwW",
-        "facilitator": "https://facilitator.payai.network"
+        "facilitator": "https://x402.org/facilitator"
       }
     ]
   },
@@ -33,28 +33,28 @@
       "description": "Open a negotiation. Returns a signed offer instrument (seq 1 of a hash-linked chain) plus the thread record and counter/accept links to hand to the counterparty.",
       "price": "$0.001",
       "networks": [
-        "base-sepolia",
-        "solana"
+        "eip155:84532",
+        "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1"
       ],
       "asset": "USDC",
       "accepts": [
         {
           "scheme": "exact",
-          "network": "base-sepolia",
+          "network": "eip155:84532",
           "asset": "USDC",
           "assetAddress": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
           "payTo": "0x40252CFDF8B20Ed757D61ff157719F33Ec332402",
           "facilitator": "https://x402.org/facilitator",
-          "maxAmountRequired": "1000"
+          "amount": "1000"
         },
         {
           "scheme": "exact",
-          "network": "solana",
+          "network": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
           "asset": "USDC",
           "assetAddress": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
           "payTo": "WwwuGbqHrwF5RG89KhUbmRWEvjnRH9k5kVM5p7T3WwW",
           "facilitator": "https://facilitator.payai.network",
-          "maxAmountRequired": "1000",
+          "amount": "1000",
           "extra": {
             "name": "USD Coin",
             "decimals": 6,
@@ -318,7 +318,7 @@
               "object",
               "null"
             ],
-            "description": "Settlement receipt for this call — same content as X-PAYMENT-RESPONSE."
+            "description": "Payment receipt for this call (rail, CAIP-2 network, facilitator, transaction, payer, amount, asset). The payment settles before the move is made, so transaction is set; PAYMENT-RESPONSE carries the facilitator's settlement result."
           }
         }
       }
@@ -328,28 +328,28 @@
       "description": "Counter the latest instrument in a thread. Returns a signed counter carrying concession analysis: how far you moved, the remaining gap, cumulative movement per side, and a projected settlement point.",
       "price": "$0.001",
       "networks": [
-        "base-sepolia",
-        "solana"
+        "eip155:84532",
+        "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1"
       ],
       "asset": "USDC",
       "accepts": [
         {
           "scheme": "exact",
-          "network": "base-sepolia",
+          "network": "eip155:84532",
           "asset": "USDC",
           "assetAddress": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
           "payTo": "0x40252CFDF8B20Ed757D61ff157719F33Ec332402",
           "facilitator": "https://x402.org/facilitator",
-          "maxAmountRequired": "1000"
+          "amount": "1000"
         },
         {
           "scheme": "exact",
-          "network": "solana",
+          "network": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
           "asset": "USDC",
           "assetAddress": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
           "payTo": "WwwuGbqHrwF5RG89KhUbmRWEvjnRH9k5kVM5p7T3WwW",
           "facilitator": "https://facilitator.payai.network",
-          "maxAmountRequired": "1000",
+          "amount": "1000",
           "extra": {
             "name": "USD Coin",
             "decimals": 6,
@@ -613,7 +613,7 @@
               "object",
               "null"
             ],
-            "description": "Settlement receipt for this call — same content as X-PAYMENT-RESPONSE."
+            "description": "Payment receipt for this call (rail, CAIP-2 network, facilitator, transaction, payer, amount, asset). The payment settles before the move is made, so transaction is set; PAYMENT-RESPONSE carries the facilitator's settlement result."
           }
         }
       }
@@ -623,28 +623,28 @@
       "description": "Accept the counterparty's latest position. Returns a signed agreement with settlement terms (payer, payee, amount, rails, deadline) and the complete instrument chain.",
       "price": "$0.001",
       "networks": [
-        "base-sepolia",
-        "solana"
+        "eip155:84532",
+        "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1"
       ],
       "asset": "USDC",
       "accepts": [
         {
           "scheme": "exact",
-          "network": "base-sepolia",
+          "network": "eip155:84532",
           "asset": "USDC",
           "assetAddress": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
           "payTo": "0x40252CFDF8B20Ed757D61ff157719F33Ec332402",
           "facilitator": "https://x402.org/facilitator",
-          "maxAmountRequired": "1000"
+          "amount": "1000"
         },
         {
           "scheme": "exact",
-          "network": "solana",
+          "network": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
           "asset": "USDC",
           "assetAddress": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
           "payTo": "WwwuGbqHrwF5RG89KhUbmRWEvjnRH9k5kVM5p7T3WwW",
           "facilitator": "https://facilitator.payai.network",
-          "maxAmountRequired": "1000",
+          "amount": "1000",
           "extra": {
             "name": "USD Coin",
             "decimals": 6,
@@ -1145,7 +1145,7 @@
               "object",
               "null"
             ],
-            "description": "Settlement receipt for this call — same content as X-PAYMENT-RESPONSE."
+            "description": "Payment receipt for this call (rail, CAIP-2 network, facilitator, transaction, payer, amount, asset). The payment settles before the move is made, so transaction is set; PAYMENT-RESPONSE carries the facilitator's settlement result."
           }
         }
       }

@@ -16,12 +16,12 @@ npm run dev                     # http://localhost:4045
 Read the 402 challenge for opening an offer, no wallet needed:
 
 ```bash
-curl -s -X POST http://localhost:4045/offers | jq '.accepts[] | {network, payTo, maxAmountRequired}'
+curl -s -X POST http://localhost:4045/offers | jq '.accepts[] | {network, payTo, amount}'
 ```
 
 ```json
-{ "network": "base-sepolia", "payTo": "0x40252CFDF8B20Ed757D61ff157719F33Ec332402", "maxAmountRequired": "1000" }
-{ "network": "solana",       "payTo": "WwwuGbqHrwF5RG89KhUbmRWEvjnRH9k5kVM5p7T3WwW", "maxAmountRequired": "1000" }
+{ "network": "eip155:84532", "payTo": "0x40252CFDF8B20Ed757D61ff157719F33Ec332402", "amount": "1000" }
+{ "network": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1", "payTo": "WwwuGbqHrwF5RG89KhUbmRWEvjnRH9k5kVM5p7T3WwW", "amount": "1000" }
 ```
 
 Run a complete four-instrument negotiation, paying for every move, with a throwaway key funded with free test USDC from [faucet.circle.com](https://faucet.circle.com) on Base Sepolia:
@@ -47,7 +47,7 @@ The example client plays both sides: the buyer opens at $1.50 per unit, the sell
 `:offerId` is the `instrumentId` of the latest instrument in the thread. Request fields and responses are in [docs/api.md](docs/api.md) and [openapi.json](openapi.json).
 
 ```bash
-# 1. Buyer opens (add an X-PAYMENT header from a client, see examples/curl.md)
+# 1. Buyer opens (add a PAYMENT-SIGNATURE header from a client, see examples/curl.md)
 curl -X POST http://localhost:4045/offers -H 'content-type: application/json' -d '{
   "from": "agent:buyer-1", "fromSide": "buyer", "to": "agent:seller-9",
   "item": "200 GPU-hours (A100)", "quantity": 200, "unitPriceUsd": 1.50,
@@ -94,21 +94,20 @@ A counter's `concession` block reports how far the mover went and how far apart 
 
 ## Payment behaviour
 
-1. A paid route with no `X-PAYMENT` header answers 402 with one `accepts` entry per enabled rail.
-2. With a header that matches a rail, the service first checks what it can without the payment: a body that fails validation is a 400, a price that rounds to nothing is a 400, and an unknown instrument id on `/counter` or `/accept` is a 404. None of these settles anything.
-3. Otherwise the rail's facilitator verifies and settles, and the handler runs. The 200 body carries the instrument and the receipt is in `X-PAYMENT-RESPONSE`.
+1. A paid route with no `PAYMENT-SIGNATURE` header answers 402 (x402 v2): the `PaymentRequired` object in the base64 `PAYMENT-REQUIRED` header and as the body, with one `accepts` entry per enabled rail (CAIP-2 networks) and the Bazaar discovery extension. A v1 `X-PAYMENT` header gets a 402 asking for `PAYMENT-SIGNATURE`.
+2. With a header that matches a rail, the service first checks what it can without the payment: a body that fails validation is a 400, a price that rounds to nothing is a 400, and an unknown instrument id on `/counter` or `/accept` is a 404. None of these is even verified, let alone settled.
+3. Otherwise the facilitator verifies and settles, and only then the handler runs. All three paid routes settle before the move is made, because each move appends a signed instrument to the thread that the counterparty can act on at once. The 200 body carries the instrument and the facilitator's settlement result is in `PAYMENT-RESPONSE`. A failed settlement is a 402 and the move is not made.
 
 Refusals that depend on the thread's state (not a party, not your turn, a stale instrument, a closed or expired thread) happen after settlement, by design: they cost $0.001 and return a signed rejection instrument with status 403 or 409, which is not added to the chain but is proof the move was refused and why.
 
-| Rail | Default network | Variables | Facilitator default |
-| --- | --- | --- | --- |
-| EVM | `base-sepolia` (`NETWORK=base` for mainnet) | `PAY_TO_ADDRESS` | `FACILITATOR_URL`, `https://x402.org/facilitator` |
-| Solana | `solana` mainnet (`SOLANA_NETWORK=devnet` for devnet) | `SOLANA_PAY_TO_ADDRESS`, `SOLANA_FEE_PAYER` | `SOLANA_FACILITATOR_URL`, `https://facilitator.payai.network` |
+| Rail | Default network | Variables |
+| --- | --- | --- |
+| EVM | `eip155:84532` Base Sepolia (`NETWORK=base` for `eip155:8453` mainnet) | `PAY_TO_ADDRESS` |
+| Solana | `solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1` Devnet; follows `NETWORK` (mainnet `solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp` with Base) unless `SOLANA_NETWORK` is set | `SOLANA_PAY_TO_ADDRESS` |
 
-Both pay-to addresses default to the public receive addresses of the x402 suite, so fees go to the suite's wallets until you set your own. Defaults to know before you leave the demo setup (facilitator `/supported` lists checked on 2026-12-10, re-check with `curl <facilitator>/supported`):
+Both pay-to addresses default to the public receive addresses of the x402 suite, so fees go to the suite's wallets until you set your own. Defaults to know before you leave the demo setup:
 
-- The default EVM facilitator lists test networks only. For `NETWORK=base` set `FACILITATOR_URL=https://facilitator.payai.network`, which lists `base` and `solana`.
-- The Solana rail defaults to mainnet, but `SOLANA_FEE_PAYER` falls back to the devnet sponsor `2wKupLR9q6wXYppw8Gr2NvWxKBUqm4PPJKkQfoxHDBg4`. For `solana` mainnet set `SOLANA_FEE_PAYER=CjNFTjvBhbJJd2B5ePPMHRLx1ELZpa8dwQgGL727eKww`. `SOLANA_NETWORK=mainnet-beta` in `.env.example` is the same as unset; only `devnet` changes the network.
+- One facilitator (`FACILITATOR_URL`) verifies and settles both rails. Unset, it is `https://x402.org/facilitator` on the test networks (it settles only Base Sepolia and Solana Devnet) and `https://facilitator.payai.network` on mainnet. At startup the server reads its `/supported` list and drops any rail it cannot settle; the Solana fee payer (`extra.feePayer`) comes from that list too, so a buyer needs USDC but no SOL.
 - `SIGNING_SECRET` falls back to a public development secret when it is unset or empty, with a console warning. Anyone can forge instruments for a server running on it.
 - A rail whose pay-to address is missing or malformed is dropped from the 402 with a warning, and the other keeps working.
 
@@ -119,8 +118,9 @@ Both pay-to addresses default to the public receive addresses of the x402 suite,
 | `PORT` | `4045` | HTTP port |
 | `SIGNING_SECRET` | public dev secret | HMAC key for every instrument. Set once, before the first negotiation |
 | `PUBLIC_BASE_URL` | request host | Base URL used in `links.counter` and `links.accept` |
-| `PAY_TO_ADDRESS`, `NETWORK`, `FACILITATOR_URL` | see above | EVM rail |
-| `SOLANA_PAY_TO_ADDRESS`, `SOLANA_NETWORK`, `SOLANA_FACILITATOR_URL`, `SOLANA_FEE_PAYER` | see above | Solana rail |
+| `PAY_TO_ADDRESS`, `NETWORK` | see above | EVM rail |
+| `SOLANA_PAY_TO_ADDRESS`, `SOLANA_NETWORK` | see above | Solana rail |
+| `FACILITATOR_URL` | x402.org on testnets, PayAI on mainnet | Verifies and settles both rails |
 | `PRIVATE_KEY`, `BASE_URL` | none, `http://localhost:4045` | `examples/agent-client.ts` only |
 
 Thread state lives in memory and is written best-effort to `data/threads.json` under the working directory.
@@ -137,7 +137,7 @@ A small Express service for two agents that disagree on a price. Each move (open
 
 ### What does a move cost, and on which networks?
 
-$0.001 per paid route, as USDC on Base (`base-sepolia` by default) and on Solana (`solana` mainnet by default). Each 402 lists both and the client picks. Reading a thread and the verify endpoints are free.
+$0.001 per paid route, as USDC on Base (Base Sepolia by default) and on Solana (Devnet by default; both move to mainnet with `NETWORK=base`). Each 402 lists both and the client picks. Reading a thread and the verify endpoints are free.
 
 ### Can I verify an instrument without trusting the server?
 
@@ -149,7 +149,7 @@ No. `from` and `to` are free-text labels. The wallet that pays x402 is not tied 
 
 ### Am I charged for a bad request?
 
-Not when the request carries a payment header and is malformed: a body that fails validation, a price that rounds to $0 at 6 decimals, or an unknown instrument id on `/counter` or `/accept` are refused before settlement. A move refused for the thread's state (not your turn, not a party, stale, closed) is charged and returns a signed rejection with status 403 or 409.
+Not when the request carries a payment header and is malformed: a body that fails validation, a price that rounds to $0 at 6 decimals, or an unknown instrument id on `/counter` or `/accept` are refused before the payment is verified. A move refused for the thread's state (not your turn, not a party, stale, closed) is charged and returns a signed rejection with status 403 or 409.
 
 ### Does it move the money for the agreed price?
 
@@ -161,7 +161,7 @@ Threads are written to `data/threads.json` after changes and reloaded on start, 
 
 ### How do I run it in production?
 
-Set your own `PAY_TO_ADDRESS` and `SOLANA_PAY_TO_ADDRESS`, a long random `SIGNING_SECRET` before the first negotiation, `PUBLIC_BASE_URL`, a facilitator that lists your target networks (see Payment behaviour), and `SOLANA_FEE_PAYER` if you take Solana. Keep `data/` on persistent storage.
+Set your own `PAY_TO_ADDRESS` and `SOLANA_PAY_TO_ADDRESS`, a long random `SIGNING_SECRET` before the first negotiation, `PUBLIC_BASE_URL`, and `NETWORK=base` for mainnet (the facilitator and the Solana rail follow; see Payment behaviour). Keep `data/` on persistent storage.
 
 ## Star History
 

@@ -3,7 +3,7 @@
   "info": {
     "title": "x402-negotiator",
     "version": "0.1.0",
-    "description": "Agent-to-agent price negotiation as signed, hash-linked instruments. Three paid moves — offer, counter, accept — each returning its artifact in the 200 body. Paid routes respond 402 with a dual-rail x402 challenge (USDC on Base and USDC on Solana) until an X-PAYMENT header settles on either rail.",
+    "description": "Agent-to-agent price negotiation as signed, hash-linked instruments. Three paid moves — offer, counter, accept — each returning its artifact in the 200 body. Paid routes respond 402 with a dual-rail x402 challenge (USDC on Base and USDC on Solana) until a PAYMENT-SIGNATURE header settles on either rail.",
     "license": {
       "name": "Apache-2.0",
       "identifier": "Apache-2.0"
@@ -13,7 +13,7 @@
       "email": "nichxbt@gmail.com",
       "url": "https://github.com/nirholas/x402-negotiator"
     },
-    "x-guidance": "Agent-to-agent price negotiation instruments — signed offers, counters, and agreements, each returned in-response. Every paid route answers an unpaid request with HTTP 402 and a list of accepted payments (USDC on Base or Solana — pick either), then returns the purchased artifact in the body of the same request once you retry with an X-PAYMENT header. Payment and delivery happen in one round trip; nothing is promised for later. POST /offers ($0.001) returns signed offer instrument POST /counter/:offerId ($0.001) returns signed counter POST /accept/:offerId ($0.001) returns signed agreement with settlement terms"
+    "x-guidance": "Agent-to-agent price negotiation instruments — signed offers, counters, and agreements, each returned in-response. Every paid route answers an unpaid request with HTTP 402 and a list of accepted payments (USDC on Base or Solana — pick either), then returns the purchased artifact in the body of the same request once you retry with a PAYMENT-SIGNATURE header. Payment and delivery happen in one round trip; nothing is promised for later. POST /offers ($0.001) returns signed offer instrument POST /counter/:offerId ($0.001) returns signed counter POST /accept/:offerId ($0.001) returns signed agreement with settlement terms"
   },
   "paths": {
     "/offers": {
@@ -310,17 +310,17 @@
                         "object",
                         "null"
                       ],
-                      "description": "Settlement receipt for this call — same content as X-PAYMENT-RESPONSE."
+                      "description": "Payment receipt for this call (rail, CAIP-2 network, facilitator, transaction, payer, amount, asset). The payment settles before the move is made, so transaction is set; PAYMENT-RESPONSE carries the facilitator's settlement result."
                     }
                   }
                 }
               }
             },
             "headers": {
-              "X-PAYMENT-RESPONSE": {
-                "description": "Base64 JSON settlement receipt.",
+              "PAYMENT-RESPONSE": {
+                "description": "Base64 JSON x402 v2 SettleResponse (success, transaction, network, payer).",
                 "schema": {
-                  "$ref": "#/components/schemas/PaymentReceipt"
+                  "type": "string"
                 }
               }
             }
@@ -351,6 +351,14 @@
                   "$ref": "#/components/schemas/PaymentRequirements"
                 }
               }
+            },
+            "headers": {
+              "PAYMENT-REQUIRED": {
+                "description": "Base64 JSON x402 v2 PaymentRequired (same object as the body).",
+                "schema": {
+                  "type": "string"
+                }
+              }
             }
           },
           "502": {
@@ -374,13 +382,13 @@
         },
         "parameters": [
           {
-            "name": "X-PAYMENT",
+            "name": "PAYMENT-SIGNATURE",
             "in": "header",
             "required": false,
             "schema": {
               "type": "string"
             },
-            "description": "Base64-encoded x402 payment payload. Its `network` selects the rail (base-sepolia/base or solana/solana-devnet). Omit it to receive the 402 challenge."
+            "description": "Base64 JSON x402 v2 PaymentPayload."
           }
         ],
         "x-payment-info": {
@@ -411,13 +419,13 @@
             "description": "instrumentId of the LATEST instrument in the thread."
           },
           {
-            "name": "X-PAYMENT",
+            "name": "PAYMENT-SIGNATURE",
             "in": "header",
             "required": false,
             "schema": {
               "type": "string"
             },
-            "description": "Base64-encoded x402 payment payload. Its `network` selects the rail (base-sepolia/base or solana/solana-devnet). Omit it to receive the 402 challenge."
+            "description": "Base64 JSON x402 v2 PaymentPayload."
           }
         ],
         "requestBody": {
@@ -703,17 +711,17 @@
                         "object",
                         "null"
                       ],
-                      "description": "Settlement receipt for this call — same content as X-PAYMENT-RESPONSE."
+                      "description": "Payment receipt for this call (rail, CAIP-2 network, facilitator, transaction, payer, amount, asset). The payment settles before the move is made, so transaction is set; PAYMENT-RESPONSE carries the facilitator's settlement result."
                     }
                   }
                 }
               }
             },
             "headers": {
-              "X-PAYMENT-RESPONSE": {
-                "description": "Base64 JSON settlement receipt.",
+              "PAYMENT-RESPONSE": {
+                "description": "Base64 JSON x402 v2 SettleResponse (success, transaction, network, payer).",
                 "schema": {
-                  "$ref": "#/components/schemas/PaymentReceipt"
+                  "type": "string"
                 }
               }
             }
@@ -744,6 +752,14 @@
                   "$ref": "#/components/schemas/PaymentRequirements"
                 }
               }
+            },
+            "headers": {
+              "PAYMENT-REQUIRED": {
+                "description": "Base64 JSON x402 v2 PaymentRequired (same object as the body).",
+                "schema": {
+                  "type": "string"
+                }
+              }
             }
           },
           "403": {
@@ -764,7 +780,7 @@
                         "object",
                         "null"
                       ],
-                      "description": "Settlement receipt for this call — same content as X-PAYMENT-RESPONSE."
+                      "description": "Payment receipt for this call (rail, CAIP-2 network, facilitator, transaction, payer, amount, asset). The payment settles before the move is made, so transaction is set; PAYMENT-RESPONSE carries the facilitator's settlement result."
                     }
                   }
                 }
@@ -804,7 +820,7 @@
                         "object",
                         "null"
                       ],
-                      "description": "Settlement receipt for this call — same content as X-PAYMENT-RESPONSE."
+                      "description": "Payment receipt for this call (rail, CAIP-2 network, facilitator, transaction, payer, amount, asset). The payment settles before the move is made, so transaction is set; PAYMENT-RESPONSE carries the facilitator's settlement result."
                     }
                   }
                 }
@@ -858,13 +874,13 @@
             "description": "instrumentId of the LATEST instrument, which must not be your own."
           },
           {
-            "name": "X-PAYMENT",
+            "name": "PAYMENT-SIGNATURE",
             "in": "header",
             "required": false,
             "schema": {
               "type": "string"
             },
-            "description": "Base64-encoded x402 payment payload. Its `network` selects the rail (base-sepolia/base or solana/solana-devnet). Omit it to receive the 402 challenge."
+            "description": "Base64 JSON x402 v2 PaymentPayload."
           }
         ],
         "requestBody": {
@@ -1385,17 +1401,17 @@
                         "object",
                         "null"
                       ],
-                      "description": "Settlement receipt for this call — same content as X-PAYMENT-RESPONSE."
+                      "description": "Payment receipt for this call (rail, CAIP-2 network, facilitator, transaction, payer, amount, asset). The payment settles before the move is made, so transaction is set; PAYMENT-RESPONSE carries the facilitator's settlement result."
                     }
                   }
                 }
               }
             },
             "headers": {
-              "X-PAYMENT-RESPONSE": {
-                "description": "Base64 JSON settlement receipt.",
+              "PAYMENT-RESPONSE": {
+                "description": "Base64 JSON x402 v2 SettleResponse (success, transaction, network, payer).",
                 "schema": {
-                  "$ref": "#/components/schemas/PaymentReceipt"
+                  "type": "string"
                 }
               }
             }
@@ -1426,6 +1442,14 @@
                   "$ref": "#/components/schemas/PaymentRequirements"
                 }
               }
+            },
+            "headers": {
+              "PAYMENT-REQUIRED": {
+                "description": "Base64 JSON x402 v2 PaymentRequired (same object as the body).",
+                "schema": {
+                  "type": "string"
+                }
+              }
             }
           },
           "403": {
@@ -1446,7 +1470,7 @@
                         "object",
                         "null"
                       ],
-                      "description": "Settlement receipt for this call — same content as X-PAYMENT-RESPONSE."
+                      "description": "Payment receipt for this call (rail, CAIP-2 network, facilitator, transaction, payer, amount, asset). The payment settles before the move is made, so transaction is set; PAYMENT-RESPONSE carries the facilitator's settlement result."
                     }
                   }
                 }
@@ -1474,7 +1498,7 @@
                         "object",
                         "null"
                       ],
-                      "description": "Settlement receipt for this call — same content as X-PAYMENT-RESPONSE."
+                      "description": "Payment receipt for this call (rail, CAIP-2 network, facilitator, transaction, payer, amount, asset). The payment settles before the move is made, so transaction is set; PAYMENT-RESPONSE carries the facilitator's settlement result."
                     }
                   }
                 }
@@ -2438,106 +2462,54 @@
       },
       "PaymentRequirements": {
         "type": "object",
-        "description": "x402 payment requirements returned with HTTP 402. `accepts` always carries BOTH rails — USDC on Base (EVM) and USDC on Solana — at the same price; the client picks one and names it in the `network` field of its X-PAYMENT payload.",
+        "description": "One accepted payment option (x402 v2 PaymentRequirements).",
+        "required": [
+          "scheme",
+          "network",
+          "amount",
+          "asset",
+          "payTo",
+          "maxTimeoutSeconds"
+        ],
         "properties": {
-          "x402Version": {
+          "scheme": {
+            "type": "string",
+            "enum": [
+              "exact"
+            ]
+          },
+          "network": {
+            "type": "string",
+            "description": "CAIP-2 network id: eip155:8453 (Base), eip155:84532 (Base Sepolia), solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp (Solana), solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1 (Solana Devnet).",
+            "examples": [
+              "eip155:84532",
+              "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1"
+            ]
+          },
+          "amount": {
+            "type": "string",
+            "description": "Price in USDC atomic units (6 decimals): \"10000\" = $0.01."
+          },
+          "asset": {
+            "type": "string",
+            "description": "USDC contract address (EVM) or SPL mint (Solana)."
+          },
+          "payTo": {
+            "type": "string",
+            "description": "Receive address (0x… for EVM, base58 for Solana)."
+          },
+          "maxTimeoutSeconds": {
             "type": "integer"
           },
-          "error": {
-            "type": "string"
-          },
-          "accepts": {
-            "type": "array",
-            "description": "One entry per accepted payment rail.",
-            "items": {
-              "type": "object",
-              "properties": {
-                "scheme": {
-                  "type": "string",
-                  "const": "exact"
-                },
-                "network": {
-                  "type": "string",
-                  "examples": [
-                    "base-sepolia",
-                    "solana"
-                  ]
-                },
-                "maxAmountRequired": {
-                  "type": "string",
-                  "description": "USDC atomic units (6 decimals)."
-                },
-                "resource": {
-                  "type": "string"
-                },
-                "description": {
-                  "type": "string"
-                },
-                "mimeType": {
-                  "type": "string"
-                },
-                "payTo": {
-                  "type": "string"
-                },
-                "maxTimeoutSeconds": {
-                  "type": "integer"
-                },
-                "asset": {
-                  "type": "string",
-                  "description": "USDC contract (EVM) or mint (Solana)."
-                },
-                "extra": {
-                  "type": "object",
-                  "description": "EVM: EIP-712 domain (name/version). Solana: {name, decimals, feePayer} — feePayer sponsors the SOL network fee so the buyer needs only USDC."
-                }
-              }
-            }
+          "extra": {
+            "type": "object",
+            "description": "EVM: EIP-712 domain (`name`, `version`). Solana: `feePayer`, the facilitator account that pays the SOL network fee."
           }
-        },
-        "examples": [
-          {
-            "x402Version": 1,
-            "error": "X-PAYMENT header is required",
-            "accepts": [
-              {
-                "scheme": "exact",
-                "network": "base-sepolia",
-                "maxAmountRequired": "1000",
-                "resource": "https://your-deployment.example.com/offers",
-                "description": "x402-negotiator: POST /offers",
-                "mimeType": "application/json",
-                "payTo": "0x40252CFDF8B20Ed757D61ff157719F33Ec332402",
-                "maxTimeoutSeconds": 60,
-                "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
-                "extra": {
-                  "name": "USDC",
-                  "version": "2"
-                }
-              },
-              {
-                "scheme": "exact",
-                "network": "solana",
-                "maxAmountRequired": "1000",
-                "resource": "https://your-deployment.example.com/offers",
-                "description": "x402-negotiator: POST /offers",
-                "mimeType": "application/json",
-                "payTo": "WwwuGbqHrwF5RG89KhUbmRWEvjnRH9k5kVM5p7T3WwW",
-                "maxTimeoutSeconds": 60,
-                "asset": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
-                "extra": {
-                  "name": "USD Coin",
-                  "decimals": 6,
-                  "feePayer": "2wKupLR9q6wXYppw8Gr2NvWxKBUqm4PPJKkQfoxHDBg4",
-                  "amount": "1000"
-                }
-              }
-            ]
-          }
-        ]
+        }
       },
       "PaymentReceipt": {
         "type": "object",
-        "description": "Settlement receipt, base64-JSON in the X-PAYMENT-RESPONSE header of every paid 200.",
+        "description": "Settlement receipt, base64-JSON in the PAYMENT-RESPONSE header of every paid 200.",
         "properties": {
           "success": {
             "type": "boolean"
@@ -2570,6 +2542,27 @@
           "asset": {
             "type": "string",
             "const": "USDC"
+          }
+        }
+      },
+      "ResourceInfo": {
+        "type": "object",
+        "required": [
+          "url"
+        ],
+        "properties": {
+          "url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "description": {
+            "type": "string"
+          },
+          "mimeType": {
+            "type": "string"
+          },
+          "serviceName": {
+            "type": "string"
           }
         }
       }

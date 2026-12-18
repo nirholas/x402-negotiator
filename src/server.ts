@@ -9,9 +9,9 @@ app.listen(PORT, () => {
   console.log(`x402-negotiator listening on http://localhost:${PORT}`);
   console.log("  Payment rails (client picks one):");
   for (const rail of rails) {
-    console.log(`    ${rail.rail.padEnd(7)} ${rail.network.padEnd(14)} USDC → ${rail.payTo}`);
-    console.log(`            facilitator: ${rail.facilitator}`);
+    console.log(`    ${rail.rail.padEnd(7)} ${rail.network.padEnd(40)} USDC → ${rail.payTo}`);
   }
+  console.log(`  Facilitator (both rails): ${rails[0]?.facilitator ?? "none"}`);
   if (usingSuiteDefaultPayTo()) {
     console.log(
       "  NOTE: using suite default payTo — set PAY_TO_ADDRESS / SOLANA_PAY_TO_ADDRESS to receive funds yourself.",

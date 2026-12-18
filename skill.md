@@ -78,7 +78,7 @@ Response 200 (real output):
   "thread": { "threadId": "thr_4ba6b60dac6848c1", "status": "open",
               "parties": { "buyer": "agent:buyer-1", "seller": "agent:seller-9" }, "seq": 1 },
   "links": { "thread": "…/threads/thr_…", "counter": "…/counter/off_…", "accept": "…/accept/off_…" },
-  "payment": { "success": true, "rail": "solana", "network": "solana", "transaction": "5xY…" }
+  "payment": { "success": true, "rail": "solana", "network": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1", "transaction": "5xY…" }
 }
 ```
 
@@ -226,16 +226,16 @@ Body `{payload, signature}` → `{valid}` for a single instrument.
 
 ## Payment — dual rail
 
-Protocol: **x402** (HTTP 402). Asset: **USDC** on both rails. A 402 response carries an `accepts` array with two entries; send `X-PAYMENT` for whichever you can pay.
+Protocol: **x402 v2** (HTTP 402). Asset: **USDC** on both rails. A 402 response carries the `PaymentRequired` object in the base64 `PAYMENT-REQUIRED` header and as the body; its `accepts` array has two entries (CAIP-2 networks). Send `PAYMENT-SIGNATURE` for whichever you can pay. A v1 `X-PAYMENT` header is refused with a 402.
 
-| Rail | `network` | Asset address | payTo | Facilitator |
-|---|---|---|---|---|
-| EVM | `base-sepolia` (`base` via `NETWORK`) | `0x036CbD53842c5426634e7929541eC2318f3dCF7e` | `0x40252CFDF8B20Ed757D61ff157719F33Ec332402` | `https://x402.org/facilitator` |
-| Solana | `solana` (`solana-devnet` via `SOLANA_NETWORK`) | `EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v` | `WwwuGbqHrwF5RG89KhUbmRWEvjnRH9k5kVM5p7T3WwW` | `https://facilitator.payai.network` |
+| Rail | `network` | Asset address | payTo |
+|---|---|---|---|
+| EVM | `eip155:84532` Base Sepolia (`eip155:8453` via `NETWORK=base`) | `0x036CbD53842c5426634e7929541eC2318f3dCF7e` | `0x40252CFDF8B20Ed757D61ff157719F33Ec332402` |
+| Solana | `solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1` Devnet (mainnet `solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp` with `NETWORK=base`) | `4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU` | `WwwuGbqHrwF5RG89KhUbmRWEvjnRH9k5kVM5p7T3WwW` |
 
-The two rails settle through **different facilitators** — the reference x402.org facilitator does not settle Solana mainnet. The receipt names the one that handled yours.
+One facilitator settles **both** rails: `https://x402.org/facilitator` on the test networks, `https://facilitator.payai.network` on mainnet (`FACILITATOR_URL` overrides). The receipt in the body names it.
 
-Flow: request → `402` with `accepts[]` → pick your rail → sign the USDC authorization (EIP-3009 on Base, fee-sponsored SPL `transferChecked` on Solana; `extra.feePayer` sponsors the SOL fee so you need no SOL) → retry with `X-PAYMENT` → `200` with the instrument in-body plus an `X-PAYMENT-RESPONSE` header, echoed in the body as `payment`.
+Flow: request → `402` with `accepts[]` → pick your rail → sign the USDC authorization (EIP-3009 on Base, fee-sponsored SPL `transferChecked` on Solana; `extra.feePayer` is the facilitator's fee payer, so you need no SOL) → retry with `PAYMENT-SIGNATURE` → the payment settles before the move is made → `200` with the instrument in-body plus a `PAYMENT-RESPONSE` header (`{ success, transaction, network, payer }`); the body's `payment` field repeats the payment (rail, network, facilitator, transaction, payer, amount). Use `@x402/fetch` with `@x402/evm` (or `@x402/svm`) as the client.
 
 At $0.001 an instrument, a ten-round negotiation costs a cent. The price is deliberately low enough that haggling is never the expensive part.
 

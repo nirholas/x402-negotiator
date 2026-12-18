@@ -2,45 +2,66 @@
 
 Base URL: your deployment (default `http://localhost:4045`). Machine-readable: [`openapi.json`](https://github.com/nirholas/x402-negotiator/blob/main/openapi.json) · [`/.well-known/x402`](https://github.com/nirholas/x402-negotiator/blob/main/public/.well-known/x402).
 
-All paid routes follow x402: unpaid request → `402` + `PaymentRequirements`; request with a valid `X-PAYMENT` header → `200` + artifact + `X-PAYMENT-RESPONSE`.
+All paid routes follow x402 v2: unpaid request → `402` + `PaymentRequired` (base64 in the `PAYMENT-REQUIRED` header, and as the body); request with a valid `PAYMENT-SIGNATURE` header → the payment settles, then `200` + artifact + `PAYMENT-RESPONSE`. A v1 `X-PAYMENT` header gets a 402 asking for `PAYMENT-SIGNATURE`.
 
 ## Payment rails
 
-Every paid route is **dual rail** — the 402 body's `accepts[]` holds one entry per rail at the same price, and the server settles whichever one your `X-PAYMENT` payload names in its `network` field.
+Every paid route is **dual rail** — the 402 body's `accepts[]` holds one entry per rail at the same price, and the server settles whichever one your `PAYMENT-SIGNATURE` payload names in its `accepted` field.
 
-| Rail | `network` | Asset | payTo | Facilitator |
-|---|---|---|---|---|
-| EVM | `base-sepolia` (default), `base` | USDC `0x036CbD53842c5426634e7929541eC2318f3dCF7e` | `0x40252CFDF8B20Ed757D61ff157719F33Ec332402` | `https://x402.org/facilitator` |
-| Solana | `solana` (default), `solana-devnet` | USDC `EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v` | `WwwuGbqHrwF5RG89KhUbmRWEvjnRH9k5kVM5p7T3WwW` | `https://facilitator.payai.network` |
+| Rail | `network` (CAIP-2) | Asset | payTo |
+|---|---|---|---|
+| EVM | `eip155:84532` Base Sepolia (default), `eip155:8453` Base | USDC `0x036CbD53842c5426634e7929541eC2318f3dCF7e` on Base Sepolia | `0x40252CFDF8B20Ed757D61ff157719F33Ec332402` |
+| Solana | `solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1` Devnet (default), `solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp` mainnet | USDC `4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU` on Devnet | `WwwuGbqHrwF5RG89KhUbmRWEvjnRH9k5kVM5p7T3WwW` |
 
-The two rails use **different facilitators** because the reference x402.org facilitator does not settle Solana mainnet. Override either with `FACILITATOR_URL` / `SOLANA_FACILITATOR_URL`. The Solana entry carries `extra.feePayer` — the facilitator account that sponsors the SOL network fee, so payers need only USDC.
+One facilitator settles both rails: `https://x402.org/facilitator` on the test networks, `https://facilitator.payai.network` on mainnet (`FACILITATOR_URL` overrides). The Solana network follows `NETWORK` unless `SOLANA_NETWORK` is set. The Solana entry carries `extra.feePayer` — the facilitator's fee payer from its `/supported` list, so payers need only USDC.
 
 **402 body**
 
 ```json
 {
-  "x402Version": 1,
-  "error": "X-PAYMENT header is required",
+  "x402Version": 2,
+  "error": "PAYMENT-SIGNATURE header is required",
+  "resource": {
+    "url": "https://host/offers",
+    "description": "…",
+    "mimeType": "application/json",
+    "serviceName": "x402-negotiator"
+  },
   "accepts": [
-    { "scheme": "exact", "network": "base-sepolia", "maxAmountRequired": "1000",
-      "resource": "https://host/offers", "description": "…", "mimeType": "application/json",
-      "payTo": "0x40252CFDF8B20Ed757D61ff157719F33Ec332402", "maxTimeoutSeconds": 60,
+    {
+      "scheme": "exact",
+      "network": "eip155:84532",
+      "amount": "1000",
       "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
-      "extra": { "name": "USDC", "version": "2" } },
-    { "scheme": "exact", "network": "solana", "maxAmountRequired": "1000",
-      "resource": "https://host/offers", "description": "…", "mimeType": "application/json",
-      "payTo": "WwwuGbqHrwF5RG89KhUbmRWEvjnRH9k5kVM5p7T3WwW", "maxTimeoutSeconds": 60,
-      "asset": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
-      "extra": { "name": "USD Coin", "decimals": 6, "feePayer": "2wKupLR9q6wXYppw8Gr2NvWxKBUqm4PPJKkQfoxHDBg4" } }
-  ]
+      "payTo": "0x40252CFDF8B20Ed757D61ff157719F33Ec332402",
+      "maxTimeoutSeconds": 60,
+      "extra": { "name": "USDC", "version": "2" }
+    },
+    {
+      "scheme": "exact",
+      "network": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
+      "amount": "1000",
+      "asset": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+      "payTo": "WwwuGbqHrwF5RG89KhUbmRWEvjnRH9k5kVM5p7T3WwW",
+      "maxTimeoutSeconds": 60,
+      "extra": { "feePayer": "<the facilitator's fee payer>" }
+    }
+  ],
+  "extensions": { "bazaar": { "info": { "input": { … }, "output": { … } }, "schema": { … } } }
 }
 ```
 
-**`X-PAYMENT-RESPONSE`** (on every paid `200`) is base64 JSON, also echoed in the body as `payment`:
+**`PAYMENT-RESPONSE`** (on every paid `200`) is the facilitator's base64 JSON settlement result:
 
 ```json
-{ "success": true, "rail": "solana", "network": "solana",
-  "facilitator": "https://facilitator.payai.network",
+{ "success": true, "transaction": "5xY…", "network": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1", "payer": "7hF…" }
+```
+
+The body's `payment` field repeats the payment:
+
+```json
+{ "success": true, "rail": "solana", "network": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
+  "facilitator": "https://x402.org/facilitator",
   "transaction": "5xY…", "payer": "7hF…", "amount": "1000", "asset": "USDC" }
 ```
 
@@ -131,7 +152,7 @@ Open a negotiation.
     "counter": "http://localhost:4045/counter/off_fe3e1cdfb9dfa7f3",
     "accept": "http://localhost:4045/accept/off_fe3e1cdfb9dfa7f3"
   },
-  "payment": { "success": true, "rail": "solana", "network": "solana", "transaction": "5xY…" }
+  "payment": { "success": true, "rail": "solana", "network": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1", "transaction": "5xY…" }
 }
 ```
 
@@ -356,7 +377,7 @@ Body: `{"payload": …, "signature": "hex"}` → `{"valid": true|false}` for a s
 
 ```json
 { "ok": true, "service": "x402-negotiator",
-  "rails": [{ "rail": "evm", "network": "base-sepolia" }, { "rail": "solana", "network": "solana" }],
+  "rails": [{ "rail": "evm", "network": "eip155:84532" }, { "rail": "solana", "network": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1" }],
   "threads": 3 }
 ```
 
